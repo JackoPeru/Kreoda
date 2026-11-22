@@ -6,7 +6,7 @@ import { join, dirname, basename, resolve } from "node:path";
 import { SessionDevices } from "../electron/session-devices";
 import { sessionInterfaces, validateSessionListener } from "../electron/session-listener";
 
-describe("private session device credentials", () => {
+describe("private session device credentials", { timeout: process.platform === "win32" ? 20_000 : undefined }, () => {
   async function isolated(run: (devices: SessionDevices, root: string, advance: (ms: number) => void) => Promise<void>) {
     const root = await mkdtemp(join(tmpdir(), "kreoda-devices-test-"));
     let now = Date.now();

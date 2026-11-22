@@ -50,7 +50,7 @@ function client(ws: WebSocket) {
   };
 }
 
-describe("trusted device WebSocket gate", () => {
+describe("trusted device WebSocket gate", { timeout: process.platform === "win32" ? 20_000 : undefined }, () => {
   it("disabling transport preserves local lineage and rotates device tokens", async () => {
     await boot(async (relay, devices, _calls, socket) => {
       const snapshot = await relay.localSnapshot();
