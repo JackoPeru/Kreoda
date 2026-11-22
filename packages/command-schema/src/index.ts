@@ -7,7 +7,6 @@ import {
   SurfaceEdgeReferenceSchema, SurfaceFaceReferenceSchema,
 } from "@kreoda/protocol";
 import { DatumPlaneDefinitionSchema, DatumAxisDefinitionSchema, DatumPointDefinitionSchema, DatumDefinitionSchema } from "@kreoda/protocol";
-import { zodToJsonSchema, ignoreOverride } from "zod-to-json-schema";
 import { commandCreationRule } from "./native-command.js";
 export { commandNativeRequest, commandCreatesFeature, validateLegacyNativeCommand } from "./native-command.js";
 
@@ -909,9 +908,32 @@ export const COMMANDS: CadCommandDefinition[] = [
 export function commandJsonSchema(id: string) {
   const definition = COMMANDS.find((command) => command.id === id);
   if (!definition) return null;
-  const parameters = zodToJsonSchema(definition.parameterSchema, { $refStrategy: "none", target: "jsonSchema7",
-    override: def => def === StableFeatureIdSchema._def ? { ...SESSION_STABLE_FEATURE_ID_SCHEMA } : ignoreOverride,
+  const parameters = z.toJSONSchema(definition.parameterSchema, {
+    target: "draft-07",
+    io: "input",
+    reused: "inline",
+    unrepresentable: ({ zodSchema }) => (zodSchema as unknown) === StableFeatureIdSchema
+      ? { ...SESSION_STABLE_FEATURE_ID_SCHEMA }
+      : "throw",
   }) as Record<string, unknown>;
+  const normalize = (value: unknown): void => {
+    if (Array.isArray(value)) { value.forEach(normalize); return; }
+    if (value === null || typeof value !== "object") return;
+    const schema = value as Record<string, unknown>;
+    if (schema.oneOf !== undefined && schema.anyOf === undefined) {
+      // Zod unions accept any matching branch; the legacy Draft-07 exporter used anyOf.
+      schema.anyOf = schema.oneOf;
+      delete schema.oneOf;
+    }
+    if (schema.type === "array" && Array.isArray(schema.items) && schema.additionalItems === false)
+      // Keep existing positional tuple wire shape.
+      delete schema.additionalItems;
+    if (schema.type === "object" && schema.additionalProperties === undefined)
+      // Preserve the published registry's closed-object contract.
+      schema.additionalProperties = false;
+    Object.values(schema).forEach(normalize);
+  };
+  normalize(parameters);
   if (id === "SetSketchProjection") {
     const record = (value: unknown) => value as Record<string, unknown>;
     const properties = record(parameters["properties"]);

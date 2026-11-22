@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { commandNativeRequest, validateLegacyNativeCommand } from "./native-command.js";
-import { commandJsonSchema, featureGeometryKind } from "./index.js";
+import { COMMANDS, commandJsonSchema, featureGeometryKind } from "./index.js";
 
 it("exposes CreateMirror as native 62 with principal planes", () => {
   expect(commandJsonSchema("CreateMirror")).toMatchObject({
@@ -489,7 +489,7 @@ it("rejects unsupported operations, binary mesh control calls and invalid creati
   expect(() => commandNativeRequest("CreateBox", { widthMm: 20, heightMm: 30, depthMm: 10 }, "../invalid")).toThrow();
 });
 
-it("exports actual parameter constraints from the registry through the standard converter", () => {
+it("exports actual parameter constraints from the registry through Zod", () => {
   const exported = commandJsonSchema("CreateBox")!;
   expect(exported.nativeType).toBe(3);
   expect(exported.parameters).toMatchObject({ type: "object", required: ["widthMm", "heightMm", "depthMm"], properties: { widthMm: { type: "number", exclusiveMinimum: 0, maximum: 100000 } } });
@@ -498,6 +498,41 @@ it("exports actual parameter constraints from the registry through the standard 
   expect(shell.parameters).toMatchObject({ type: "object",
     required: ["targetId", "faceRole", "thicknessMm"],
     properties: { thicknessMm: { type: "number", exclusiveMinimum: 0, maximum: 50000 } } });
+});
+
+it("keeps native Draft-07 exports closed and preserves Zod union semantics", () => {
+  const visit = (value: unknown): void => {
+    if (Array.isArray(value)) { value.forEach(visit); return; }
+    if (!value || typeof value !== "object") return;
+    const schema = value as Record<string, unknown>;
+    expect(schema.oneOf).toBeUndefined();
+    if (schema.type === "object") expect(schema).toHaveProperty("additionalProperties");
+    Object.values(schema).forEach(visit);
+  };
+
+  for (const command of COMMANDS) {
+    const parameters = commandJsonSchema(command.id)!.parameters as Record<string, unknown>;
+    expect(parameters["$schema"]).toBe("http://json-schema.org/draft-07/schema#");
+    if (parameters.type === "object") expect(parameters.additionalProperties).toBe(false);
+    visit(parameters);
+  }
+});
+
+it("exports nested record-key and safe-integer limits", () => {
+  const configuration = commandJsonSchema("DefineConfiguration")!.parameters as {
+    properties: { overrides: { propertyNames: unknown; additionalProperties: { propertyNames: unknown } } };
+  };
+  expect(configuration.properties.overrides.propertyNames).toMatchObject({
+    type: "string", minLength: 1, maxLength: 128, pattern: "^[A-Za-z0-9_-]+$",
+  });
+  expect(configuration.properties.overrides.additionalProperties.propertyNames).toMatchObject({
+    type: "string", minLength: 1, maxLength: 128,
+  });
+  const assembly = commandJsonSchema("DefineAssemblyConstraint")!.parameters as {
+    anyOf: { properties: { captureRevision: { maximum: number } } }[];
+  };
+  for (const branch of assembly.anyOf.slice(3))
+    expect(branch.properties.captureRevision.maximum).toBe(Number.MAX_SAFE_INTEGER);
 });
 
 it("registers four strict face-history commands with fenced owner references", () => {

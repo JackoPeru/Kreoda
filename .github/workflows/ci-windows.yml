@@ -128,6 +128,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+
           $workspace = $env:GITHUB_WORKSPACE
           $releaseDir = Join-Path $workspace 'native/kreoda-core/build/Release'
           $setupRoot = Join-Path $workspace 'apps/desktop/out/make/squirrel.windows'
@@ -181,6 +182,29 @@ jobs:
               throw "Windows ZIP contains an empty core payload: $zipCorePath"
             }
             $resourcePrefix = $zipCorePath.Substring(0, $zipCorePath.Length - 'kreoda-core.exe'.Length)
+            if (-not $resourcePrefix.EndsWith('resources/', [System.StringComparison]::OrdinalIgnoreCase)) {
+              throw "Windows ZIP core is not under the validated resources directory: $zipCorePath"
+            }
+            $appRootPrefix = $resourcePrefix.Substring(0, $resourcePrefix.Length - 'resources/'.Length)
+            $zipNoticePath = $appRootPrefix + 'LICENSES.chromium.html'
+            $zipNoticeEntries = @(
+              $archive.Entries | Where-Object {
+                $_.FullName.Replace('\', '/').TrimStart('/').Equals($zipNoticePath, [System.StringComparison]::Ordinal)
+              }
+            )
+            if ($zipNoticeEntries.Count -ne 1) {
+              throw "Windows ZIP must contain exactly one Chromium notices file at the validated app root ($zipNoticePath); found $($zipNoticeEntries.Count)."
+            }
+            if ($zipNoticeEntries[0].Length -le 0) {
+              throw "Windows ZIP contains an empty Chromium notices file: $zipNoticePath"
+            }
+            $zipNoticeStream = $zipNoticeEntries[0].Open()
+            try {
+              $zipNoticeHash = (Get-FileHash -InputStream $zipNoticeStream -Algorithm SHA256).Hash
+            }
+            finally {
+              $zipNoticeStream.Dispose()
+            }
             foreach ($dll in $nativeDlls) {
               $zipDllPath = $resourcePrefix + $dll.Name
               if (-not $zipEntries.ContainsKey($zipDllPath) -or $zipEntries[$zipDllPath] -le 0) {
@@ -250,6 +274,19 @@ jobs:
 
           if ($null -eq $installedCore) {
             throw "Squirrel did not install exactly one complete core and DLL payload under $installRoot within 5 minutes."
+          }
+
+          $installedAppRoot = Split-Path $installedCore.DirectoryName -Parent
+          $installedNotice = Join-Path $installedAppRoot 'LICENSES.chromium.html'
+          if (-not (Test-Path -LiteralPath $installedNotice -PathType Leaf)) {
+            throw "Installed Squirrel app is missing Chromium notices: $installedNotice"
+          }
+          if ((Get-Item -LiteralPath $installedNotice).Length -le 0) {
+            throw "Installed Squirrel Chromium notices file is empty: $installedNotice"
+          }
+          $installedNoticeHash = (Get-FileHash -LiteralPath $installedNotice -Algorithm SHA256).Hash
+          if (-not $installedNoticeHash.Equals($zipNoticeHash, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "Installed Chromium notices SHA256 does not match Windows ZIP ($installedNoticeHash != $zipNoticeHash)."
           }
 
           & $installedCore.FullName '--self-test'

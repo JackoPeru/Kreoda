@@ -907,7 +907,7 @@ export class CoreClient {
 
   async queryConfigurations(): Promise<{ active: string; named: Record<string, Record<string, Record<string, number>>>; revision: number }> {
     const raw = await this.invoke(CommandType.QueryConfigurations, this.documentId, {});
-    return z.object({ active: z.string(), named: z.record(z.record(z.record(z.number().finite()))), revision: z.number().int().nonnegative() }).parse(raw);
+    return z.object({ active: z.string(), named: z.record(z.string(), z.record(z.string(), z.record(z.string(), z.number().finite()))), revision: z.number().int().nonnegative() }).parse(raw);
   }
 
   async configurationCommand(type: typeof CommandType.DefineConfiguration | typeof CommandType.ActivateConfiguration,

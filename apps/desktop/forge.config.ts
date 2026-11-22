@@ -1,5 +1,5 @@
 import type { ForgeConfig } from "@electron-forge/shared-types";
-import { MakerSquirrel } from "@electron-forge/maker-squirrel";
+import { MakerSquirrel, type MakerSquirrelConfig } from "@electron-forge/maker-squirrel";
 import { MakerZIP } from "@electron-forge/maker-zip";
 import { AutoUnpackNativesPlugin } from "@electron-forge/plugin-auto-unpack-natives";
 import * as fs from "node:fs";
@@ -109,6 +109,11 @@ const config: ForgeConfig = {
       description:
         "Kreoda — hybrid native/web desktop CAD with an OpenCascade geometry engine.",
       setupIcon: "./assets/icon.ico",
+      additionalFiles: [
+        { src: "LICENSES.chromium.html", target: "lib/net45" },
+      ],
+    } as MakerSquirrelConfig & {
+      additionalFiles: { src: string; target: string }[];
     }),
     // This checkout currently ships a real Windows OCCT sidecar only.
     new MakerZIP({}, ["win32"]),
