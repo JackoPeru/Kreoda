@@ -143,7 +143,7 @@ namespace Kreoda.QuestRuntime
             {
                 _voicePointMarker = GameObject.CreatePrimitive(PrimitiveType.Sphere);
                 _voicePointMarker.name = "Runtime voice reference point";
-                var collider = _voicePointMarker.GetComponent<Collider>();
+                var collider = _voicePointMarker.GetComponent<SphereCollider>();
                 if (collider != null)
                 { collider.enabled = false;if (Application.isPlaying) Destroy(collider);else DestroyImmediate(collider); }
                 var renderer = _voicePointMarker.GetComponent<MeshRenderer>();
@@ -759,7 +759,7 @@ namespace Kreoda.QuestRuntime
             sphere.name = name;
             sphere.transform.SetParent(transform, false);
             sphere.transform.localScale = Vector3.one * diameter;
-            var collider = sphere.GetComponent<Collider>();
+            var collider = sphere.GetComponent<SphereCollider>();
             if (collider != null) collider.enabled = false;
             renderer = sphere.GetComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
