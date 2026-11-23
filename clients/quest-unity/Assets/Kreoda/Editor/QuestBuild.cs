@@ -252,8 +252,19 @@ namespace Kreoda.QuestEditor
             AndroidExternalToolsSettings.ndkRootPath = Path.Combine(androidTools, "NDK");
             var apk = Environment.GetEnvironmentVariable("KREODA_APK_PATH");
             if (string.IsNullOrEmpty(apk) || !Path.IsPathRooted(apk)) throw new InvalidOperationException("APK destination missing");
-            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { ScenePath },
-                locationPathName = apk, target = BuildTarget.Android, options = BuildOptions.None });
+            var logStackTrace = PlayerSettings.GetStackTraceLogType(LogType.Log);
+            BuildReport report;
+            try
+            {
+                // Keep routine player logs while omitting their stack frames.
+                PlayerSettings.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
+                report = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = new[] { ScenePath },
+                    locationPathName = apk, target = BuildTarget.Android, options = BuildOptions.None });
+            }
+            finally
+            {
+                PlayerSettings.SetStackTraceLogType(LogType.Log, logStackTrace);
+            }
             var evidence = new BuildEvidence { result = report.summary.result.ToString(),
                 totalBytes = report.summary.totalSize, seconds = report.summary.totalTime.TotalSeconds,
                 errors = report.summary.totalErrors, warnings = report.summary.totalWarnings,
