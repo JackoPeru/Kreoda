@@ -16,32 +16,36 @@ if(MSVC AND WIN32)
   file(REAL_PATH "${MSVC_REDIST_DIR}" _kreoda_msvc_redist_root)
   set(_kreoda_required_msvc_dlls
     msvcp140.dll
+    msvcp140_2.dll
     vcruntime140.dll
     vcruntime140_1.dll
   )
   foreach(_required_name IN LISTS _kreoda_required_msvc_dlls)
     set(_required_path "")
-    foreach(_runtime_path IN LISTS CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
-      get_filename_component(_runtime_name "${_runtime_path}" NAME)
-      if("${_runtime_name}" STREQUAL "${_required_name}")
-        if(NOT EXISTS "${_runtime_path}")
-          message(FATAL_ERROR "MSVC redist DLL does not exist: ${_runtime_path}")
+    if(_required_name STREQUAL "msvcp140_2.dll")
+      # Pin the split STL DLL to the regular release CRT directory.
+      set(_required_path
+        "${_kreoda_msvc_redist_root}/${CMAKE_MSVC_ARCH}/Microsoft.${MSVC_REDIST_NAME}.CRT/${_required_name}")
+    else()
+      foreach(_runtime_path IN LISTS CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+        get_filename_component(_runtime_name "${_runtime_path}" NAME)
+        if("${_runtime_name}" STREQUAL "${_required_name}")
+          set(_required_path "${_runtime_path}")
+          break()
         endif()
-        file(REAL_PATH "${_runtime_path}" _runtime_real_path)
-        cmake_path(IS_PREFIX _kreoda_msvc_redist_root "${_runtime_real_path}" NORMALIZE _is_visual_studio_redist)
-        if(NOT _is_visual_studio_redist)
-          message(FATAL_ERROR
-            "Refusing to stage ${_required_name} outside Visual Studio Redist: ${_runtime_real_path}")
-        endif()
-        set(_required_path "${_runtime_real_path}")
-        break()
-      endif()
-    endforeach()
-    if(NOT _required_path)
-      message(FATAL_ERROR
-        "InstallRequiredSystemLibraries did not find release ${_required_name} in Visual Studio Redist")
+      endforeach()
     endif()
-    list(APPEND KREODA_MSVCRT_RELEASE_DLLS "${_required_path}")
+    if(NOT _required_path OR NOT EXISTS "${_required_path}")
+      message(FATAL_ERROR
+        "Visual Studio Redist is missing release ${_required_name}")
+    endif()
+    file(REAL_PATH "${_required_path}" _runtime_real_path)
+    cmake_path(IS_PREFIX _kreoda_msvc_redist_root "${_runtime_real_path}" NORMALIZE _is_visual_studio_redist)
+    if(NOT _is_visual_studio_redist)
+      message(FATAL_ERROR
+        "Refusing to stage ${_required_name} outside Visual Studio Redist: ${_runtime_real_path}")
+    endif()
+    list(APPEND KREODA_MSVCRT_RELEASE_DLLS "${_runtime_real_path}")
   endforeach()
 endif()
 

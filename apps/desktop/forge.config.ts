@@ -54,6 +54,7 @@ function getWindowsCoreResources(): string[] {
   ];
   const requiredMsvcDlls = [
     "msvcp140.dll",
+    "msvcp140_2.dll",
     "vcruntime140.dll",
     "vcruntime140_1.dll",
   ];
