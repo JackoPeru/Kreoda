@@ -173,11 +173,13 @@ static CoreMesh TessellateRecordImpl(const ShapeRecord& rec, int lod,
     linDefl = 0.01;
     angDefl = 0.05;
   }
+  auto meshingParameters = OcctMeshingParameters(linDefl, angDefl);
+  meshingParameters.AllowQualityDecrease = lod <= 0;
 #if KREODA_CRASH_TEST_BARRIERS
   Handle(Message_ProgressIndicator) progress = new CrashMeshProgress();
-  BRepMesh_IncrementalMesh mesher(rec.shape, OcctMeshingParameters(linDefl, angDefl), progress->Start());
+  BRepMesh_IncrementalMesh mesher(rec.shape, meshingParameters, progress->Start());
 #else
-  BRepMesh_IncrementalMesh mesher(rec.shape, OcctMeshingParameters(linDefl, angDefl));
+  BRepMesh_IncrementalMesh mesher(rec.shape, meshingParameters);
 #endif
   if (!mesher.IsDone()) {
     if (error) *error = "tessellation failed";

@@ -175,6 +175,94 @@ TEST(MeshNormals, CylinderKeepsSideNormalsAndSharpPlanarCapsSeparate) {
 }
 #endif
 
+#if KREODA_WITH_OCCT && KREODA_WITH_FLATBUFFERS
+TEST(MeshCache, ExplicitPreviewLowersSphereDetailAndSameShapeRemeshRestoresIt) {
+  const std::string documentId = "lod-decrease-doc";
+  const std::string featureId = "lod-decrease-sphere";
+  const double radiusMm = 1800;
+  ASSERT_TRUE(has(rpc("{\"protocolVersion\":1,\"requestId\":\"lod-doc\","
+                      "\"documentId\":\"" + documentId + "\",\"type\":2}"),
+                  "\"status\":\"ok\""));
+  ASSERT_TRUE(has(rpc("{\"protocolVersion\":1,\"requestId\":\"lod-sphere\","
+                      "\"documentId\":\"" + documentId + "\",\"type\":5,"
+                      "\"featureId\":\"" + featureId + "\",\"radiusMm\":1800}"),
+                  "\"status\":\"ok\""));
+
+  kreoda::ShapeRecord originalRecord;
+  ASSERT_TRUE(kreoda::ShapeStore::instance().get(featureId, &originalRecord));
+  const TopoDS_Shape originalShape = originalRecord.shape;
+  const auto requestMesh = [&](const std::string& requestId, int lod) {
+    return kreoda_test::rpcBytes(
+        "{\"protocolVersion\":1,\"requestId\":\"" + requestId +
+        "\",\"documentId\":\"" + documentId + "\",\"type\":12,"
+        "\"featureId\":\"" + featureId + "\",\"lod\":" +
+        std::to_string(lod) + "}");
+  };
+  const auto interactiveBytes = requestMesh("lod-interactive-before", 1);
+  const auto previewBytes = requestMesh("lod-preview", 0);
+  const auto refinedBytes = requestMesh("lod-interactive-after", 1);
+  const auto* interactive = kreoda_test::meshRoot(interactiveBytes);
+  const auto* preview = kreoda_test::meshRoot(previewBytes);
+  const auto* refined = kreoda_test::meshRoot(refinedBytes);
+  ASSERT_NE(interactive, nullptr);
+  ASSERT_NE(preview, nullptr);
+  ASSERT_NE(refined, nullptr);
+
+  const uint32_t interactiveTriangles = interactive->indices_count() / 3;
+  const uint32_t previewTriangles = preview->indices_count() / 3;
+  const uint32_t cachedInteractiveTriangles = refined->indices_count() / 3;
+  RecordProperty("interactiveTriangles", static_cast<int>(interactiveTriangles));
+  RecordProperty("previewTriangles", static_cast<int>(previewTriangles));
+  RecordProperty("cachedInteractiveTriangles", static_cast<int>(cachedInteractiveTriangles));
+  EXPECT_LT(previewTriangles, interactiveTriangles)
+      << "interactive=" << interactiveTriangles << " preview=" << previewTriangles;
+  EXPECT_EQ(cachedInteractiveTriangles, interactiveTriangles);
+  for (const auto* mesh : {interactive, preview, refined}) {
+    ASSERT_EQ(mesh->indices_count() % 3, 0u);
+    ASSERT_NE(mesh->feature_id(), nullptr);
+    EXPECT_EQ(mesh->feature_id()->str(), featureId);
+    EXPECT_EQ(mesh->revision(), interactive->revision());
+    const double expectedVolume =
+        (4.0 / 3.0) * std::acos(-1.0) * radiusMm * radiusMm * radiusMm;
+    EXPECT_NEAR(mesh->volume_mm3(), expectedVolume, expectedVolume * 1e-9);
+    ASSERT_NE(mesh->faces(), nullptr);
+    ASSERT_GT(mesh->faces()->size(), 0u);
+  }
+
+  const auto faceIds = [](const auto* mesh) {
+    std::vector<std::string> ids;
+    for (const auto* face : *mesh->faces())
+      ids.push_back(face->persistent_face_id()->str());
+    return ids;
+  };
+  const auto interactiveFaceIds = faceIds(interactive);
+  EXPECT_EQ(faceIds(preview), interactiveFaceIds);
+  EXPECT_EQ(faceIds(refined), interactiveFaceIds);
+  for (const auto& id : interactiveFaceIds)
+    EXPECT_EQ(id.find(featureId + ":"), 0u) << id;
+
+  std::string error;
+  const auto remeshed = kreoda::TessellateRecord(originalRecord, 1, &error);
+  ASSERT_TRUE(error.empty()) << error;
+  const uint32_t remeshedTriangles =
+      static_cast<uint32_t>(remeshed.indices.size() / 3);
+  RecordProperty("remeshedTriangles", static_cast<int>(remeshedTriangles));
+  EXPECT_EQ(remeshedTriangles, interactiveTriangles)
+      << "interactive=" << interactiveTriangles << " remeshed=" << remeshedTriangles;
+  const double expectedVolume =
+      (4.0 / 3.0) * std::acos(-1.0) * radiusMm * radiusMm * radiusMm;
+  EXPECT_NEAR(remeshed.volumeMm3, expectedVolume, expectedVolume * 1e-9);
+  std::vector<std::string> remeshedFaceIds;
+  for (const auto& face : remeshed.faces)
+    remeshedFaceIds.push_back(face.persistentFaceId);
+  EXPECT_EQ(remeshedFaceIds, interactiveFaceIds);
+
+  kreoda::ShapeRecord currentRecord;
+  ASSERT_TRUE(kreoda::ShapeStore::instance().get(featureId, &currentRecord));
+  EXPECT_TRUE(currentRecord.shape.IsSame(originalShape));
+}
+#endif
+
 TEST(MeshCache, HitIsIdenticalAndCommitInvalidates) {
 #ifdef KREODA_WITH_FLATBUFFERS
   ASSERT_TRUE(has(rpc("{\"protocolVersion\":1,\"requestId\":\"m1\","
