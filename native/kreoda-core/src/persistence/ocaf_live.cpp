@@ -580,6 +580,7 @@ DatumSelectionResolver DatumResolverFor(const TDF_Label& main) {
   };
 }
 bool StageDatums(const TDF_Label& main,const std::vector<StagedSketch>& sketches,
+                 std::vector<ShapeRecord>* shapeSourcesOut,
                  std::vector<DatumRecord>* out,std::string* error) {
   TDF_Label root; if(!FindMetadataRoot(main,"Datums",&root,error)) return false;
   std::vector<std::string> records; std::vector<SketchFeature> sketchRecords;
@@ -593,7 +594,8 @@ bool StageDatums(const TDF_Label& main,const std::vector<StagedSketch>& sketches
     records.push_back(text);
   }
   for(const auto& sketch:sketches) sketchRecords.push_back(sketch.feature);
-  if(!ParseDatumDefinitions(records,DatumShapeSources(main),sketchRecords,out,error,DatumResolverFor(main)))return false;
+  auto shapeSources = DatumShapeSources(main);
+  if(!ParseDatumDefinitions(records,shapeSources,sketchRecords,out,error,DatumResolverFor(main)))return false;
   // Persistence must not publish a stale saved frame. Candidate datum edits
   // validate support in ParseDatumDefinitions, then rebuild their sketches.
   for(const auto& sketch:sketchRecords) if(sketch.planeKind=="Datum") {
@@ -607,6 +609,7 @@ bool StageDatums(const TDF_Label& main,const std::vector<StagedSketch>& sketches
       return false;
     }
   }
+  if (shapeSourcesOut) *shapeSourcesOut = std::move(shapeSources);
   return true;
 }
 
@@ -941,8 +944,9 @@ bool OcafLive::ResyncStore(std::string* error) {
     return false;
   }
   std::vector<DatumRecord> stagedDatums;
-  if (!StageDatums(ocaf_->doc->Main(), stagedSketches, &stagedDatums, error)) return false;
-  const auto stagedShapes = DatumShapeSources(ocaf_->doc->Main());
+  std::vector<ShapeRecord> stagedShapes;
+  if (!StageDatums(ocaf_->doc->Main(), stagedSketches, &stagedShapes,
+                   &stagedDatums, error)) return false;
   if (!StageProjectionGroups(ocaf_->doc->Main(), &stagedSketches,
                              stagedShapes, stagedDatums, error)) return false;
   if (!ocaf_->AdoptMetadataRoots(error)) return false;
@@ -1764,8 +1768,8 @@ bool OcafLive::ValidateSketchesInFile(
       return false;
     }
     std::vector<DatumRecord> validatedDatums;
-    if(!StageDatums(doc->Main(),staged,&validatedDatums,error)) { closeDocuments();return false; }
-    const auto validatedShapes = DatumShapeSources(doc->Main());
+    std::vector<ShapeRecord> validatedShapes;
+    if(!StageDatums(doc->Main(),staged,&validatedShapes,&validatedDatums,error)) { closeDocuments();return false; }
     if (!StageProjectionGroups(doc->Main(), &staged, validatedShapes,
                                validatedDatums, error)) {
       closeDocuments();
