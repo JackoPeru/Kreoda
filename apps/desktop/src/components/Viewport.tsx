@@ -51,6 +51,8 @@ export function Viewport() {
   const projectionViews = useDocumentUiStore(s => s.projectionViews);
   const connectionGeneration = useDocumentUiStore(s => s.connectionGeneration);
   const meshRevision = useDocumentUiStore((s) => s.meshRevision);
+  const openedMeshFrame = useDocumentUiStore((s) => s.openedMeshFrame);
+  const lastFramedOpen = useRef<typeof openedMeshFrame>(null);
   const targetEvents = useSharedTargetStore(s => s.events);
   const targetContext = useSharedTargetStore(s => s.context);
   const documentId = useDocumentUiStore(s => s.documentId);
@@ -80,6 +82,7 @@ export function Viewport() {
       },
     });
     vpRef.current = vp;
+    lastFramedOpen.current = null;
     setViewportHandle({
       faceScreenPoint: (featureId, role) =>
         vpRef.current?.faceScreenPoint(featureId, role) ?? null,
@@ -136,6 +139,18 @@ export function Viewport() {
   useEffect(() => {
     vpRef.current?.syncMeshes(meshes, surfaceFeatureIds(features));
   }, [meshes, meshRevision, features]);
+
+  useEffect(() => {
+    const vp = vpRef.current;
+    if (!vp || !openedMeshFrame || lastFramedOpen.current === openedMeshFrame) return;
+    const view = useDocumentUiStore.getState();
+    if (view.openedMeshFrame === openedMeshFrame && view.epoch === openedMeshFrame.epoch &&
+        view.revision === openedMeshFrame.revision && view.meshes === meshes &&
+        Object.keys(meshes).length > 0) {
+      vp.frameAll();
+      lastFramedOpen.current = openedMeshFrame;
+    }
+  }, [openedMeshFrame, meshes]);
 
   // Reference planes (§29 Stage A): view aids, reconciled like meshes.
   useEffect(() => {

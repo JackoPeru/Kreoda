@@ -15,6 +15,7 @@ import {
 import type { DatumDescriptor, SketchProjectionResult } from "@kreoda/protocol";
 
 let refreshOpenedSession: (() => Promise<void>) | null = null;
+let openSequence = 0;
 const projectionTickets = new Map<string, number>();
 let nextProjectionTicket = 0;
 
@@ -25,13 +26,20 @@ export function bindOpenedSessionRefresh(refresh: () => Promise<void>): () => vo
 }
 
 export async function syncOpenedDocument(features: FeatureSummary[], revision: number, sketches: SketchSummary[], datums: DatumDescriptor[] = []): Promise<number> {
+  const sequence = ++openSequence;
+  const documentId = coreClient.documentId;
   if (refreshOpenedSession) {
     await refreshOpenedSession();
   } else {
-    useDocumentUiStore.getState().resetDocument(coreClient.documentId);
+    useDocumentUiStore.getState().resetDocument(documentId);
     await syncFromCoreList(features, revision, sketches, null, datums);
   }
-  return useDocumentUiStore.getState().epoch;
+  const view = useDocumentUiStore.getState();
+  if (sequence === openSequence && view.documentId === documentId && view.revision === revision &&
+      Object.keys(view.meshes).length > 0) {
+    useDocumentUiStore.setState({ openedMeshFrame: { epoch: view.epoch, revision } });
+  }
+  return view.epoch;
 }
 
 /** Read native projection curves only for the exact current session view. */

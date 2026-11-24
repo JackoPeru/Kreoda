@@ -180,6 +180,8 @@ interface DocumentUiState {
   /** Render buffers keyed by feature UUID — replaced wholesale per update. */
   meshes: Record<string, CoreMeshData>;
   meshRevision: number;
+  /** Document view to fit when its opened meshes are shown. */
+  openedMeshFrame: { epoch: number; revision: number } | null;
   undos: number;
   redos: number;
   setUndoDepth: (undos: number, redos: number) => void;
@@ -278,6 +280,7 @@ export const useDocumentUiStore = create<DocumentUiState>((set) => ({
   datums: [],
   meshes: {},
   meshRevision: 0,
+  openedMeshFrame: null,
   undos: 0,
   redos: 0,
   setUndoDepth: (undos, redos) => set({ undos, redos }),
@@ -399,6 +402,7 @@ export const useDocumentUiStore = create<DocumentUiState>((set) => ({
       datums: [],
       meshes: {},
       meshRevision: 0,
+      openedMeshFrame: null,
     }));
   },
 }));
