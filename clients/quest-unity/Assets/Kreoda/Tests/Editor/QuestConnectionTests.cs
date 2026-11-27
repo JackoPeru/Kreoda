@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -38,6 +39,8 @@ namespace Kreoda.QuestRuntime.Tests
             var features = new[]
             {
                 new FeatureDescriptor { FeatureId = "surface", Type = "SurfaceExtrude" },
+                new FeatureDescriptor { FeatureId = "revolve-surface", Type = "SurfaceRevolve" },
+                new FeatureDescriptor { FeatureId = "loft-surface", Type = "SurfaceLoft" },
                 new FeatureDescriptor { FeatureId = "sewn-surface", Type = "SurfaceSew" },
                 new FeatureDescriptor { FeatureId = "offset-surface", Type = "SurfaceOffset" },
                 new FeatureDescriptor { FeatureId = "sweep-surface", Type = "SurfaceSweep" },
@@ -64,6 +67,8 @@ namespace Kreoda.QuestRuntime.Tests
                 new FeatureDescriptor { FeatureId = "cycle", Type = "Instance", DependsOn = new[] { "cycle" } },
             };
             Assert.That(QuestConnection.IsSurfaceFeature(features, "surface"), Is.True);
+            Assert.That(QuestConnection.IsSurfaceFeature(features, "revolve-surface"), Is.True);
+            Assert.That(QuestConnection.IsSurfaceFeature(features, "loft-surface"), Is.True);
             Assert.That(QuestConnection.IsSurfaceFeature(features, "sewn-surface"), Is.True);
             Assert.That(QuestConnection.IsSurfaceFeature(features, "offset-surface"), Is.True);
             Assert.That(QuestConnection.IsSurfaceFeature(features, "sweep-surface"), Is.True);
@@ -90,6 +95,42 @@ namespace Kreoda.QuestRuntime.Tests
             Assert.That(QuestConnection.IsSurfaceFeature(features, "missing-owner-instance"), Is.False);
             Assert.That(QuestConnection.IsSurfaceFeature(features, "cycle"), Is.False);
             Assert.That(QuestConnection.IsSurfaceFeature(features, "missing"), Is.False);
+        }
+
+        [Test]
+        public void SurfaceFeatureLookupKeepsFirstOrdinalNonEmptyDescriptor()
+        {
+            var features = new FeatureDescriptor[]
+            {
+                null,
+                new FeatureDescriptor { FeatureId = null, Type = "SurfaceExtrude" },
+                new FeatureDescriptor { FeatureId = "", Type = "SurfaceExtrude" },
+                new FeatureDescriptor { FeatureId = "duplicate-solid", Type = "Extrude" },
+                new FeatureDescriptor { FeatureId = "duplicate-solid", Type = "SurfaceExtrude" },
+                new FeatureDescriptor { FeatureId = "duplicate-surface", Type = "SurfaceSweep" },
+                new FeatureDescriptor { FeatureId = "duplicate-surface", Type = "Extrude" },
+                new FeatureDescriptor { FeatureId = "owner", Type = "Extrude" },
+                new FeatureDescriptor { FeatureId = "owner", Type = "SurfaceLoft" },
+                new FeatureDescriptor { FeatureId = "instance-from-owner", Type = "Instance", DependsOn = new[] { "owner" } },
+                new FeatureDescriptor { FeatureId = "surface-owner", Type = "SurfaceRevolve" },
+                new FeatureDescriptor { FeatureId = "surface-owner", Type = "Extrude" },
+                new FeatureDescriptor { FeatureId = "instance-from-surface", Type = "Instance", DependsOn = new[] { "surface-owner" } },
+                new FeatureDescriptor { FeatureId = "nested-instance", Type = "Instance", DependsOn = new[] { "instance-from-surface" } },
+                new FeatureDescriptor { FeatureId = "case", Type = "Extrude" },
+                new FeatureDescriptor { FeatureId = "CASE", Type = "SurfaceTrim" }
+            };
+            var lookup = QuestConnection.BuildSurfaceFeatureLookup(features);
+
+            Assert.That(lookup.IsSurfaceFeature("duplicate-solid"), Is.False);
+            Assert.That(lookup.IsSurfaceFeature("duplicate-surface"), Is.True);
+            Assert.That(lookup.IsSurfaceFeature("instance-from-owner"), Is.False);
+            Assert.That(lookup.IsSurfaceFeature("instance-from-surface"), Is.True);
+            Assert.That(lookup.IsSurfaceFeature("nested-instance"), Is.False);
+            Assert.That(lookup.IsSurfaceFeature("case"), Is.False);
+            Assert.That(lookup.IsSurfaceFeature("CASE"), Is.True);
+            Assert.That(lookup.IsSurfaceFeature(null), Is.False);
+            Assert.That(lookup.IsSurfaceFeature(""), Is.False);
+            Assert.That(lookup.IsSurfaceFeature("missing"), Is.False);
         }
         const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
 
@@ -343,6 +384,11 @@ namespace Kreoda.QuestRuntime.Tests
             using var json = JsonDocument.Parse("{\"featureId\":\"" + id + "\",\"kind\":\"" + kind + "\",\"status\":\"" + status + "\",\"resolved\":{" + geometry + "}}");
             return json.RootElement.Clone();
         }
+        static JsonElement ParseJson(string json)
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.Clone();
+        }
         static SessionModelState Model(string session, string document, long revision, params JsonElement[] datums) =>
             new SessionModelState(session, document, revision, Array.Empty<JsonElement>(), Array.Empty<JsonElement>(), Array.Empty<JsonElement>()) { Datums = datums };
         static SessionClient NewClient(SessionModelState model)
@@ -387,6 +433,155 @@ namespace Kreoda.QuestRuntime.Tests
         [UnityTest] public IEnumerator CorruptOptionalCachePreservesActivePcIdentity() => ExercisePcSwitch("corrupt");
         [UnityTest] public IEnumerator ActiveCredentialStorageFailurePreservesPriorPc() => ExercisePcSwitch("active-storage");
         [UnityTest] public IEnumerator UnreachableLegacySetupAutomaticallyEnrollsUniquePcWithFreshSecret() => ExercisePcSwitch("legacy-offline");
+
+        [UnityTest] public IEnumerator InitialAutomaticBootstrapGetsFreshTimeoutBudget() => ExerciseAutomaticPairing("timeout");
+        [UnityTest] public IEnumerator PendingAutomaticBootstrapSurvivesPauseResume() => ExerciseAutomaticPairing("resume");
+        [UnityTest] public IEnumerator PendingAutomaticBootstrapPublishesConsentStatus() => ExerciseAutomaticPairing("prompt");
+        [UnityTest] public IEnumerator PairingDenialDoesNotRetryOnResumeAndExplicitRetryConnects() => ExerciseAutomaticPairing("denied-retry");
+        [UnityTest] public IEnumerator PairingDenialHasDistinctStatus() => ExerciseAutomaticPairing("denied-status");
+
+        IEnumerator ExerciseAutomaticPairing(string mode)
+        {
+            var repository = Path.GetFullPath(Path.Combine(Application.dataPath, "../../.."));
+            var id = Guid.NewGuid().ToString("N");
+            var temporaryDirectory = Path.GetTempPath();
+            var metadata = Path.Combine(temporaryDirectory, "kreoda-consent-" + id + ".json");
+            var credentials = Path.Combine(temporaryDirectory, "kreoda-consent-" + id + ".dat");
+            var mesh = Path.Combine(repository, "packages/protocol/fixtures/native-blind-hole.meshfb");
+            var delay = mode == "timeout" || mode == "resume" || mode == "prompt" ? 18000 : 0;
+            var denied = mode == "denied-retry" || mode == "denied-status";
+            var desktopPackage = Environment.GetEnvironmentVariable("KREODA_DESKTOP_PACKAGE");
+            File.WriteAllText(metadata, JsonSerializer.Serialize(new { file = mesh, multiPc = true, onlyPcA = true,
+                pairResponseDelayMs = delay, pairDeniedFirst = denied,
+                pairDenialResponseDelayMs = mode == "denied-retry" ? 500 : 0, desktopPackage }));
+            var start = new ProcessStartInfo("node", "\"" + Path.Combine(Application.dataPath,
+                "Kreoda/Tests/Editor/QuestWireFixture.mjs") + "\" \"" + metadata + "\"")
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            if (!string.IsNullOrEmpty(desktopPackage)) start.EnvironmentVariables["KREODA_DESKTOP_PACKAGE"] = desktopPackage;
+            using var server = Process.Start(start);
+            var root = new GameObject("Automatic pairing consent test");
+            try
+            {
+                var ready = server.StandardOutput.ReadLineAsync();
+                var wait = Stopwatch.StartNew();
+                while (!ready.IsCompleted && wait.Elapsed.TotalSeconds < 10) yield return null;
+                Assert.That(ready.IsCompletedSuccessfully, Is.True,
+                    "automatic pairing fixture did not start: " + (server.HasExited ? server.StandardError.ReadToEnd() : "running"));
+
+                var connection = root.AddComponent<QuestConnection>();
+                typeof(QuestConnection).GetField("_credentialFile", Private).SetValue(connection, credentials);
+                var update = typeof(QuestConnection).GetMethod("Update", Private);
+                connection.Reconnect();
+                wait.Restart();
+                while (connection.AvailablePcs.Length < 1 && wait.Elapsed.TotalSeconds < 12)
+                { update.Invoke(connection, null);yield return null; }
+                Assert.That(connection.AvailablePcs.Length, Is.EqualTo(1), connection.Status);
+                var pc = connection.AvailablePcs.Single(value => value.PcId == pcAIdForTest);
+                var bootstrap = pc.Bootstrap;
+
+                wait.Restart();
+                while (wait.Elapsed.TotalSeconds < 12)
+                {
+                    update.Invoke(connection, null);
+                    var audit = ReadFixtureAuditAsync(bootstrap);
+                    while (!audit.IsCompleted && wait.Elapsed.TotalSeconds < 12) { update.Invoke(connection, null);yield return null; }
+                    Assert.That(audit.IsCompletedSuccessfully, Is.True, "automatic pairing audit failed");
+                    using (var snapshot = audit.GetAwaiter().GetResult())
+                    {
+                        var requests = snapshot.RootElement.GetProperty("pairRequests").GetInt32();
+                        var denials = snapshot.RootElement.GetProperty("pairDenials").GetInt32();
+                        if (requests > 0)
+                        {
+                            if (mode == "prompt")
+                            {
+                                update.Invoke(connection, null);
+                                Assert.That(connection.Status, Is.EqualTo("Conferma sul PC"));
+                                yield break;
+                            }
+                            if (mode == "resume")
+                            {
+                                typeof(QuestConnection).GetMethod("OnApplicationPause", Private).Invoke(connection, new object[] { true });
+                                typeof(QuestConnection).GetMethod("OnApplicationPause", Private).Invoke(connection, new object[] { false });
+                                wait.Restart();
+                                while (wait.Elapsed.TotalSeconds < 2)
+                                { update.Invoke(connection, null);yield return null; }
+                                var resumed = ReadFixtureAuditAsync(bootstrap);
+                                while (!resumed.IsCompleted) { update.Invoke(connection, null);yield return null; }
+                                using var afterResume = resumed.GetAwaiter().GetResult();
+                                Assert.That(afterResume.RootElement.GetProperty("pairRequests").GetInt32(), Is.EqualTo(1),
+                                    "pause/resume restarted pending automatic bootstrap");
+                                yield break;
+                            }
+                            if (mode == "timeout")
+                            {
+                                wait.Restart();
+                                while (!connection.Connected && wait.Elapsed.TotalSeconds < 24)
+                                { update.Invoke(connection, null);yield return null; }
+                                var completedAudit = ReadFixtureAuditAsync(bootstrap);
+                                while (!completedAudit.IsCompleted) { update.Invoke(connection, null);yield return null; }
+                                using var completed = completedAudit.GetAwaiter().GetResult();
+                                var pairRequests = completed.RootElement.GetProperty("pairRequests").GetInt32();
+                                var metrics = "pairRequests=" + pairRequests + "; connected=" + connection.Connected +
+                                    "; status=" + connection.Status;
+                                UnityEngine.Debug.Log("KREODA_CONSENT_TIMEOUT " + metrics);
+                                Assert.That(pairRequests == 1 && connection.Connected, Is.True, metrics);
+                                yield break;
+                            }
+                            if (mode == "denied-status" && denials > 0)
+                            {
+                                wait.Restart();
+                                while (connection.Status == "Conferma sul PC" && wait.Elapsed.TotalSeconds < 5)
+                                { update.Invoke(connection, null);yield return null; }
+                                Assert.That(connection.Status, Is.EqualTo("Abbinamento rifiutato"));
+                                yield break;
+                            }
+                            if (mode == "denied-retry" && denials > 0)
+                            {
+                                typeof(QuestConnection).GetMethod("OnApplicationPause", Private).Invoke(connection, new object[] { true });
+                                typeof(QuestConnection).GetMethod("OnApplicationPause", Private).Invoke(connection, new object[] { false });
+                                wait.Restart();
+                                while (wait.Elapsed.TotalSeconds < 2)
+                                { update.Invoke(connection, null);yield return null; }
+                                var afterResumeTask = ReadFixtureAuditAsync(bootstrap);
+                                while (!afterResumeTask.IsCompleted) { update.Invoke(connection, null);yield return null; }
+                                using var afterResume = afterResumeTask.GetAwaiter().GetResult();
+                                var requestCountAfterResume = afterResume.RootElement.GetProperty("pairRequests").GetInt32();
+
+                                connection.Reconnect();
+                                wait.Restart();
+                                while (!connection.Connected && wait.Elapsed.TotalSeconds < 12)
+                                { update.Invoke(connection, null);yield return null; }
+                                var retryTask = ReadFixtureAuditAsync(bootstrap);
+                                while (!retryTask.IsCompleted) { update.Invoke(connection, null);yield return null; }
+                                using var afterRetry = retryTask.GetAwaiter().GetResult();
+                                var totalRequests = afterRetry.RootElement.GetProperty("pairRequests").GetInt32();
+                                var metrics = "afterResume=" + requestCountAfterResume + "; total=" + totalRequests +
+                                    "; connected=" + connection.Connected + "; status=" + connection.Status;
+                                UnityEngine.Debug.Log("KREODA_CONSENT_DENIAL_RETRY " + metrics);
+                                Assert.That(requestCountAfterResume == 1 && connection.Connected && totalRequests == 2,
+                                    Is.True, metrics);
+                                yield break;
+                            }
+                            if (connection.Connected) { Assert.Fail("denial fixture connected before assertion");yield break; }
+                        }
+                    }
+                    yield return null;
+                }
+                Assert.Fail("automatic pairing request did not reach loopback fixture");
+            }
+            finally
+            {
+                DestroyRoot(root);
+                if (!server.HasExited) server.Kill();
+                server.WaitForExit(5000);
+                foreach (var path in new[] { metadata, credentials, credentials + ".pcs", credentials + ".tmp", credentials + ".pcs.tmp" })
+                {
+                    if (File.Exists(path)) File.Delete(path);
+                    if (Directory.Exists(path)) Directory.Delete(path);
+                }
+            }
+        }
+
         IEnumerator ExercisePcSwitch(string mode = null)
         {
             var repository = Path.GetFullPath(Path.Combine(Application.dataPath, "../../.."));
@@ -596,26 +791,51 @@ namespace Kreoda.QuestRuntime.Tests
         [UnityTest]
         public IEnumerator HealthyPauseFocusCallbacksPreserveLiveWireClient() => ExerciseWireClient(true, false, false, null, true);
 
+        [UnityTest]
+        public IEnumerator QueuedAutomaticMeshUsesCurrentAggregateBudgetAtSlotAcquisition() =>
+            ExerciseWireClient(false, true, false, null, false, true);
+
+        [UnityTest]
+        public IEnumerator MeshPayloadsHoldSlotsUntilMainThreadRetiresThem() =>
+            ExerciseWireClient(false, meshBackpressureMode: true);
+
         IEnumerator ExerciseWireClient(bool usbBootstrap, bool datumMode = false, bool lateLineageMode = false,
-            string legacyDiscoveryMode = null, bool lifecycleResumeMode = false)
+            string legacyDiscoveryMode = null, bool lifecycleResumeMode = false, bool queueBudgetMode = false,
+            bool meshBackpressureMode = false)
         {
             var repository = Path.GetFullPath(Path.Combine(Application.dataPath, "../../.."));
             var file = Path.Combine(repository, "packages/protocol/fixtures/native-blind-hole.meshfb");
             var raw = MeshUpdate.GetRootAsMeshUpdate(new ByteBuffer(File.ReadAllBytes(file)));
             var id = Guid.NewGuid().ToString("N");
+            var desktopPackage = Environment.GetEnvironmentVariable("KREODA_DESKTOP_PACKAGE");
+            if (string.IsNullOrWhiteSpace(desktopPackage) || !File.Exists(desktopPackage))
+            {
+                var workspace = new DirectoryInfo(repository);
+                while (workspace != null && !File.Exists(Path.Combine(workspace.FullName, ".codex/paths.json")))
+                    workspace = workspace.Parent;
+                if (workspace != null)
+                {
+                    using var paths = JsonDocument.Parse(File.ReadAllText(Path.Combine(workspace.FullName, ".codex/paths.json")));
+                    desktopPackage = Path.Combine(paths.RootElement.GetProperty("activeImplementationWorktree").GetString(),
+                        "apps/desktop/package.json");
+                }
+                else if (meshBackpressureMode)
+                    Assert.Fail("Kreoda workspace paths are required for the existing Node ws dependency");
+            }
             var temporaryDirectory = Path.GetTempPath();
             var profile = lifecycleResumeMode ? Path.Combine(temporaryDirectory, "quest-resume-profile-" + id) : null;
             if (lifecycleResumeMode) Directory.CreateDirectory(profile);
             var metadata = Path.Combine(temporaryDirectory, "kreoda-unity-wire-" + id + ".json");
             var credentials = Path.Combine(temporaryDirectory, "kreoda-unity-device-" + id + ".dat");
             File.WriteAllText(metadata, JsonSerializer.Serialize(new { file, nativeId = raw.RequestId,
-                featureId = raw.FeatureId, revision = raw.Revision, quality = raw.Lod, datumMode,
+                featureId = raw.FeatureId, revision = raw.Revision, quality = raw.Lod, datumMode, meshBackpressureMode, desktopPackage,
                 rejectCommandId = datumMode && !lateLineageMode ? "CreateDatumPoint" : null,
                 delayCommandId = lateLineageMode ? "CreateDatumPlane" : null,
                 delayCommandMs = lateLineageMode ? 2500 : 0, legacyDiscoveryMode }));
-            var start = new ProcessStartInfo("node", "\"" + Path.Combine(Application.dataPath,
-                "Kreoda/Tests/Editor/QuestWireFixture.mjs") + "\" \"" + metadata + "\"")
+            var start = new ProcessStartInfo("node", (queueBudgetMode ? "--unhandled-rejections=warn " : "") +
+                "\"" + Path.Combine(Application.dataPath, "Kreoda/Tests/Editor/QuestWireFixture.mjs") + "\" \"" + metadata + "\"")
             { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            if (!string.IsNullOrEmpty(desktopPackage)) start.EnvironmentVariables["KREODA_DESKTOP_PACKAGE"] = desktopPackage;
             using var server = Process.Start(start);
             var root = new GameObject("Owned wire test");
             var display = new GameObject("Owned CAD display");
@@ -633,9 +853,12 @@ namespace Kreoda.QuestRuntime.Tests
                 var wait = Stopwatch.StartNew();
                 while (!ready.IsCompleted && wait.Elapsed.TotalSeconds < 10) yield return null;
                 Assert.That(ready.IsCompleted, Is.True, "fixture server did not start");
-                using var address = JsonDocument.Parse(ready.Result);
+                var readyLine = ready.Result;
+                var startupError = server.HasExited ? server.StandardError.ReadToEnd() : "fixture stdout closed while process remained active";
+                Assert.That(readyLine, Is.Not.Null, "fixture process exited before ready: " + startupError);
+                using var address = JsonDocument.Parse(readyLine);
                 var port = address.RootElement.GetProperty("port").GetInt32();
-                var ip = Dns.GetHostAddresses(Dns.GetHostName()).FirstOrDefault(candidate =>
+                var ip = meshBackpressureMode ? IPAddress.Loopback : Dns.GetHostAddresses(Dns.GetHostName()).FirstOrDefault(candidate =>
                     QuestConnectionInput.TryEndpoint("ws://" + candidate + ":" + port, out _));
                 Assert.That(ip, Is.Not.Null, "test PC has no assigned private IPv4");
                 if (lifecycleResumeMode) Environment.SetEnvironmentVariable("KREODA_EDITOR_DATA_DIR", profile);
@@ -662,6 +885,103 @@ namespace Kreoda.QuestRuntime.Tests
                 }
                 else connection.Pair("ws://" + ip + ":" + port, "0123 4567");
                 var update = typeof(QuestConnection).GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic);
+                if (meshBackpressureMode)
+                {
+                    wait.Restart();
+                    while ((!connection.Connected || connection.Client?.Model == null) && wait.Elapsed.TotalSeconds < 15)
+                    { update.Invoke(connection, null);yield return null; }
+                    Assert.That(connection.Connected, Is.True, connection.Status);
+                    Assert.That(connection.Views, Is.Empty, "fixture must start without mesh requests");
+                    connection.enabled = false;
+                    var client = connection.Client;
+                    var run = (CancellationTokenSource)typeof(QuestConnection).GetField("_run", Private).GetValue(connection);
+                    var bodyIds = new[] { "body-backpressure-a", "body-backpressure-b", "body-backpressure-c" };
+                    var bodies = bodyIds.Select(bodyId => ParseJson(JsonSerializer.Serialize(new
+                    {
+                        bodyId, tip = raw.FeatureId, history = new[] { raw.FeatureId },
+                    }))).ToArray();
+                    var features = new[] { ParseJson(JsonSerializer.Serialize(new
+                    {
+                        featureId = raw.FeatureId, type = "Box", dependsOn = Array.Empty<string>(), paramsMm = new[] { 100, 50, 10 },
+                    })) };
+                    var model = new SessionModelState(client.Model.SessionId, client.Model.DocumentId, raw.Revision,
+                        features, Array.Empty<JsonElement>(), bodies);
+                    SetModel(client, model);
+                    var generation = connection.ConnectionGeneration;
+                    Capture(connection, client, run, generation, model);
+                    Update(connection);
+                    Assert.That(connection.PendingMeshCount, Is.EqualTo(3), "three current body tickets must be pending");
+
+                    var main = (ConcurrentQueue<Action>)typeof(QuestConnection).GetField("_main", Private).GetValue(connection);
+                    var slots = (SemaphoreSlim)typeof(QuestConnection).GetField("_meshSlots", Private).GetValue(connection);
+                    JsonElement[] meshRequests = Array.Empty<JsonElement>();
+                    wait.Restart();
+                    while ((main.Count < 2 || meshRequests.Length < 2) && wait.Elapsed.TotalSeconds < 10)
+                    {
+                        var audit = client.CallAsync("getCapabilities", new System.Collections.Generic.Dictionary<string, object>());
+                        while (!audit.IsCompleted && wait.Elapsed.TotalSeconds < 10) yield return null;
+                        Assert.That(audit.IsCompletedSuccessfully, Is.True, "mesh fixture audit failed");
+                        meshRequests = audit.GetAwaiter().GetResult().GetProperty("result").GetProperty("fixtureRequests")
+                            .EnumerateArray().Where(item => item.GetProperty("method").GetString() == "requestMeshLOD").ToArray();
+                        if (main.Count < 2 || meshRequests.Length < 2) yield return null;
+                    }
+                    Assert.That(main.Count, Is.GreaterThanOrEqualTo(2), "two decoded mesh callbacks must queue while Update is paused");
+                    Assert.That(meshRequests.Length, Is.GreaterThanOrEqualTo(2), "two mesh requests must reach the live SessionClient transport");
+
+                    wait.Restart();
+                    while (meshRequests.Length < 3 && slots.CurrentCount > 0 && wait.Elapsed.TotalSeconds < 10)
+                    {
+                        var audit = client.CallAsync("getCapabilities", new System.Collections.Generic.Dictionary<string, object>());
+                        while (!audit.IsCompleted && wait.Elapsed.TotalSeconds < 10) yield return null;
+                        Assert.That(audit.IsCompletedSuccessfully, Is.True, "mesh fixture audit failed while third request was pending");
+                        meshRequests = audit.GetAwaiter().GetResult().GetProperty("result").GetProperty("fixtureRequests")
+                            .EnumerateArray().Where(item => item.GetProperty("method").GetString() == "requestMeshLOD").ToArray();
+                        if (meshRequests.Length < 3 && slots.CurrentCount > 0) yield return null;
+                    }
+                    Assert.That(meshRequests.Length, Is.EqualTo(2), "third request reached the wire before Update retired either accepted payload");
+                    Assert.That(main.Count, Is.EqualTo(2), "both accepted replies must remain queued");
+                    Assert.That(slots.CurrentCount, Is.Zero, "queued payloads must retain both download permits");
+
+                    Update(connection);
+                    Assert.That(connection.Views.Count, Is.EqualTo(2), "one Update must apply at most two queued mesh callbacks");
+                    wait.Restart();
+                    while (meshRequests.Length < 3 && wait.Elapsed.TotalSeconds < 10)
+                    {
+                        var audit = client.CallAsync("getCapabilities", new System.Collections.Generic.Dictionary<string, object>());
+                        while (!audit.IsCompleted && wait.Elapsed.TotalSeconds < 10) yield return null;
+                        Assert.That(audit.IsCompletedSuccessfully, Is.True, "mesh fixture audit failed after Update retired payloads");
+                        meshRequests = audit.GetAwaiter().GetResult().GetProperty("result").GetProperty("fixtureRequests")
+                            .EnumerateArray().Where(item => item.GetProperty("method").GetString() == "requestMeshLOD").ToArray();
+                        if (meshRequests.Length < 3) yield return null;
+                    }
+                    Assert.That(meshRequests.Length, Is.EqualTo(3), "third current body request must proceed after a payload is applied");
+                    wait.Restart();
+                    while (connection.Views.Count < 3 && wait.Elapsed.TotalSeconds < 10)
+                    { Update(connection);yield return null; }
+                    Assert.That(connection.Views.Select(view => view.BodyId), Is.EquivalentTo(bodyIds),
+                        "all valid current body payloads must apply");
+                    Assert.That(connection.PendingMeshCount, Is.Zero);
+
+                    var appliedViews = connection.Views.ToArray();
+                    Assert.That(connection.RequestQuality(appliedViews[0], MeshLod.Interactive), Is.True);
+                    Assert.That(connection.RequestQuality(appliedViews[1], MeshLod.Interactive), Is.True);
+                    wait.Restart();
+                    while ((main.Count < 2 || meshRequests.Length < 5) && wait.Elapsed.TotalSeconds < 10)
+                    {
+                        var audit = client.CallAsync("getCapabilities", new System.Collections.Generic.Dictionary<string, object>());
+                        while (!audit.IsCompleted && wait.Elapsed.TotalSeconds < 10) yield return null;
+                        Assert.That(audit.IsCompletedSuccessfully, Is.True, "fixture audit failed while preparing destruction cleanup");
+                        meshRequests = audit.GetAwaiter().GetResult().GetProperty("result").GetProperty("fixtureRequests")
+                            .EnumerateArray().Where(item => item.GetProperty("method").GetString() == "requestMeshLOD").ToArray();
+                        if (main.Count < 2 || meshRequests.Length < 5) yield return null;
+                    }
+                    Assert.That(main.Count, Is.EqualTo(2));
+                    Assert.That(slots.CurrentCount, Is.Zero);
+                    typeof(QuestConnection).GetMethod("OnDestroy", Private).Invoke(connection, null);
+                    Assert.That(main.IsEmpty, Is.True, "OnDestroy must drain queued callbacks");
+                    Assert.That(slots.CurrentCount, Is.EqualTo(2), "destroyed queued payloads must release each permit once");
+                    yield break;
+                }
                 wait.Restart();
                 while (connection.Views.Count == 0 && wait.Elapsed.TotalSeconds < 15)
                 { update.Invoke(connection, null); yield return null; }
@@ -672,6 +992,76 @@ namespace Kreoda.QuestRuntime.Tests
                 var firstMesh = view.GetComponent<MeshFilter>().sharedMesh;
                 Assert.That(firstMesh.triangles.Length / 3, Is.EqualTo(264));
                 Assert.That(view.ResolveFace(203).ReferenceAmbiguous, Is.True);
+                if (queueBudgetMode)
+                {
+                    var slots = (SemaphoreSlim)typeof(QuestConnection).GetField("_meshSlots", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(connection);
+                    var heldSlots = 0;
+                    try
+                    {
+                        connection.TriangleBudget = view.TriangleCount + 1;
+                        Assert.That(connection.TriangleCount, Is.LessThan(connection.TriangleBudget), "fixture starts below aggregate budget");
+                        Assert.That(slots.Wait(0), Is.True);heldSlots++;
+                        Assert.That(slots.Wait(0), Is.True);heldSlots++;
+
+                        var run = (CancellationTokenSource)typeof(QuestConnection).GetField("_run", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(connection);
+                        Capture(connection, connection.Client, run, connection.ConnectionGeneration, connection.Client.Model);
+                        Update(connection);
+                        Assert.That(connection.PendingMeshCount, Is.EqualTo(1), "automatic snapshot request must wait behind both occupied slots");
+
+                        var extraObject = Object.Instantiate(view.gameObject, display.transform);
+                        var extraView = extraObject.GetComponent<QuestMeshView>();
+                        typeof(QuestMeshView).GetField("_semantic", BindingFlags.Instance | BindingFlags.NonPublic)
+                            .SetValue(extraView, typeof(QuestMeshView).GetField("_semantic", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(view));
+                        typeof(QuestMeshView).GetProperty("BodyId").GetSetMethod(true).Invoke(extraView, new object[] { "body-budget-crossing" });
+                        typeof(QuestMeshView).GetProperty("FeatureId").GetSetMethod(true).Invoke(extraView, new object[] { view.FeatureId });
+                        typeof(QuestMeshView).GetProperty("InstanceId").GetSetMethod(true).Invoke(extraView, new object[] { null });
+                        var views = (System.Collections.Generic.Dictionary<SceneObjectKey, QuestMeshView>)
+                            typeof(QuestConnection).GetField("_views", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(connection);
+                        views.Add(new SceneObjectKey(extraView.BodyId, null), extraView);
+                        typeof(QuestConnection).GetMethod("NotifySceneChanged", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(connection, null);
+                        Assert.That(connection.TriangleCount, Is.GreaterThan(connection.TriangleBudget), "applied geometry crosses budget while automatic request is waiting");
+
+                        slots.Release();heldSlots--;
+                        JsonElement[] meshRequests = Array.Empty<JsonElement>();
+                        wait.Restart();
+                        while (meshRequests.Length < 2 && wait.Elapsed.TotalSeconds < 10)
+                        {
+                            var audit = connection.Client.CallAsync("getCapabilities", new System.Collections.Generic.Dictionary<string, object>());
+                            while (!audit.IsCompleted && wait.Elapsed.TotalSeconds < 10) yield return null;
+                            Assert.That(audit.IsCompletedSuccessfully, Is.True, "wire fixture audit failed");
+                            meshRequests = audit.GetAwaiter().GetResult().GetProperty("result").GetProperty("fixtureRequests")
+                                .EnumerateArray().Where(item => item.GetProperty("method").GetString() == "requestMeshLOD").ToArray();
+                            if (meshRequests.Length < 2) yield return null;
+                        }
+                        Assert.That(meshRequests.Length, Is.GreaterThanOrEqualTo(2), "queued mesh request never reached wire fixture");
+                        Assert.That(meshRequests[1].GetProperty("params").GetProperty("quality").GetInt32(), Is.EqualTo((int)MeshLod.Preview),
+                            "later automatic request must choose Preview after budget crossing");
+
+                        var discardedBeforeDetail = connection.DiscardedMeshes;
+                        Assert.That(connection.RequestQuality(view, MeshLod.Inspection), Is.True, "explicit inspection request must remain available over budget");
+                        slots.Release();heldSlots--;
+                        meshRequests = Array.Empty<JsonElement>();
+                        wait.Restart();
+                        while (meshRequests.Length < 3 && wait.Elapsed.TotalSeconds < 10)
+                        {
+                            var audit = connection.Client.CallAsync("getCapabilities", new System.Collections.Generic.Dictionary<string, object>());
+                            while (!audit.IsCompleted && wait.Elapsed.TotalSeconds < 10) yield return null;
+                            Assert.That(audit.IsCompletedSuccessfully, Is.True, "explicit-detail fixture audit failed");
+                            meshRequests = audit.GetAwaiter().GetResult().GetProperty("result").GetProperty("fixtureRequests")
+                                .EnumerateArray().Where(item => item.GetProperty("method").GetString() == "requestMeshLOD").ToArray();
+                            if (meshRequests.Length < 3) yield return null;
+                        }
+                        Assert.That(meshRequests.Length, Is.GreaterThanOrEqualTo(3), "explicit inspection request never reached wire fixture");
+                        Assert.That(meshRequests[2].GetProperty("params").GetProperty("quality").GetInt32(), Is.EqualTo((int)MeshLod.Inspection),
+                            "aggregate-budget fallback must not override explicit inspection quality");
+                        wait.Restart();
+                        while (connection.DiscardedMeshes == discardedBeforeDetail && wait.Elapsed.TotalSeconds < 5) yield return null;
+                        Assert.That(connection.DiscardedMeshes, Is.GreaterThan(discardedBeforeDetail),
+                            "replaced queued request must stay fenced from applying a late result");
+                    }
+                    finally { while (heldSlots > 0) { heldSlots--;slots.Release(); } }
+                    yield break;
+                }
                 if (lifecycleResumeMode)
                 {
                     var runField = typeof(QuestConnection).GetField("_run", Private);

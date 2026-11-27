@@ -63,6 +63,26 @@ namespace Kreoda.QuestRuntime.Tests
             return target.Invoke(_controls, args);
         }
 
+        bool HandSample(bool left, bool tracked, bool fingerPinching, float strength,
+            out bool clicked, out bool pressed)
+        {
+            var args = new object[] { left, tracked, fingerPinching, strength, false, false };
+            var available = (bool)Call("UpdateHandPinch", args);
+            clicked = (bool)args[4];
+            pressed = (bool)args[5];
+            return available;
+        }
+
+        void HandButtonPress(QuestButton button, bool left = true)
+        {
+            HandSample(left, true, false, 0f, out _, out _);
+            HandSample(left, true, false, 0f, out _, out _);
+            Assert.That(HandSample(left, true, true, .62f, out var clicked, out var pressed), Is.True);
+            Assert.That(pressed, Is.True);
+            Assert.That(clicked, Is.True, "a hand button press must follow two stable release samples");
+            Call("InvokeUiButton", button);
+        }
+
         QuestMeshView CreatePlacementFixture()
         {
             var view = new GameObject("Placement CAD fixture").AddComponent<QuestMeshView>();
@@ -1227,8 +1247,14 @@ namespace Kreoda.QuestRuntime.Tests
             typeof(QuestConnection).GetMethod("Update", Private).Invoke(connection, null);
             var datum = System.Linq.Enumerable.Single(connection.DatumViews);
 
-            var pinch = typeof(QuestControls).GetMethod("IndexPinchStarted", Private | BindingFlags.Static);
-            Assert.That(pinch.Invoke(null, new object[] { true, false }), Is.True);
+            HandSample(true, true, true, .62f, out var clicked, out var pressed);
+            Assert.That(pressed, Is.True);
+            Assert.That(clicked, Is.False, "closed acquisition must not click before release rearming");
+            HandSample(true, true, false, 0f, out _, out _);
+            HandSample(true, true, false, 0f, out _, out _);
+            Assert.That(HandSample(true, true, true, .62f, out clicked, out pressed), Is.True);
+            Assert.That(clicked, Is.True);
+            Assert.That(pressed, Is.True);
             Assert.That(Call("SelectDatum", datum), Is.True);
             Assert.That(_controls.SelectionForVoice(), Is.EqualTo(new[] { "datum-plane" }));
             Assert.That(typeof(QuestControls).GetField("_selected", Private).GetValue(_controls), Is.Null);
@@ -1338,6 +1364,59 @@ namespace Kreoda.QuestRuntime.Tests
             Assert.That(choose, Is.Not.Null);
             Assert.That(choose.Invoke(null, new object[] { true, true, true }), Is.EqualTo(1));
             Assert.That(choose.Invoke(null, new object[] { false, true, true }), Is.EqualTo(3));
+            Assert.That(choose.Invoke(null, new object[] { true, true, false }), Is.EqualTo(2));
+            Assert.That(choose.Invoke(null, new object[] { false, true, false }), Is.EqualTo(4));
+        }
+
+        [Test]
+        public void HandPinchUsesInclusiveStrengthThresholdAndStartsClosedWithoutClick()
+        {
+            Assert.That(HandSample(true, true, true, .619f, out var clicked, out var pressed), Is.True);
+            Assert.That(pressed, Is.False);
+            Assert.That(clicked, Is.False);
+            Assert.That(HandSample(true, true, true, .62f, out clicked, out pressed), Is.True);
+            Assert.That(pressed, Is.True);
+            Assert.That(clicked, Is.False, "closed acquisition must not count as a click");
+        }
+
+        [Test]
+        public void TrackingLossReacquiresClosedWithoutClickUntilTwoReleaseSamples()
+        {
+            HandSample(true, true, false, 0f, out _, out _);
+            HandSample(true, true, false, 0f, out _, out _);
+            Assert.That(HandSample(true, true, true, .8f, out var clicked, out _), Is.True);
+            Assert.That(clicked, Is.True);
+            Assert.That(HandSample(true, false, false, 0f, out clicked, out var pressed), Is.False);
+            Assert.That(clicked, Is.False);
+            Assert.That(pressed, Is.False);
+            Assert.That(HandSample(true, true, true, .8f, out clicked, out pressed), Is.True);
+            Assert.That(pressed, Is.True);
+            Assert.That(clicked, Is.False, "reacquisition while closed must require stable release first");
+            HandSample(true, true, false, 0f, out _, out _);
+            HandSample(true, true, false, 0f, out _, out _);
+            HandSample(true, true, true, .8f, out clicked, out _);
+            Assert.That(clicked, Is.True);
+        }
+
+        [Test]
+        public void LeftAndRightHandPinchReleaseStateIsIndependent()
+        {
+            HandSample(true, true, true, .8f, out var leftClick, out _);
+            HandSample(false, true, true, .8f, out var rightClick, out _);
+            Assert.That(leftClick, Is.False);
+            Assert.That(rightClick, Is.False);
+            HandSample(true, true, false, 0f, out _, out _);
+            HandSample(true, true, false, 0f, out _, out _);
+            HandSample(true, true, true, .8f, out leftClick, out _);
+            Assert.That(leftClick, Is.True);
+            HandSample(false, true, true, .8f, out rightClick, out _);
+            Assert.That(rightClick, Is.False, "left rearming must not arm right hand");
+            HandSample(false, true, false, 0f, out _, out _);
+            HandSample(false, true, false, 0f, out _, out _);
+            HandSample(false, true, true, .8f, out rightClick, out _);
+            Assert.That(rightClick, Is.True);
+            HandSample(true, true, true, .8f, out leftClick, out _);
+            Assert.That(leftClick, Is.False, "right rearming must not duplicate left click");
         }
 
         [Test]
@@ -1347,20 +1426,27 @@ namespace Kreoda.QuestRuntime.Tests
             var button = ActionButton(page, "Attiva sezione");
             Assert.That(button, Is.Not.Null);
             Assert.That(button.Click, Is.Not.Null);
-            var pinch = typeof(QuestControls).GetMethod("IndexPinchStarted", Private | BindingFlags.Static);
-            Assert.That(pinch, Is.Not.Null, "index-hand pinch path must produce the same rising-edge button action");
-            var wasPinching = false;
-            var first = new object[] { true, wasPinching };
-            Assert.That(pinch.Invoke(null, first), Is.True);
-            button.Click.Invoke();
+            HandSample(true, true, true, .62f, out var clicked, out var pressed);
+            Assert.That(pressed, Is.True);
+            Assert.That(clicked, Is.False, "initial closed sample must not activate controls");
+            HandSample(true, true, false, 0f, out _, out _);
+            HandSample(true, true, false, 0f, out _, out _);
+            Assert.That(HandSample(true, true, true, .62f, out clicked, out pressed), Is.True);
+            Assert.That(pressed, Is.True);
+            Assert.That(clicked, Is.True, "first pinch after two release samples must activate controls");
+            Call("InvokeUiButton", button);
             Assert.That(_controls.Connection.Section.Enabled, Is.False, "empty-scene guard must stay active on hand input");
             Assert.That(_controls.Connection.Section.Status, Does.Contain("Carica un corpo CAD"));
-            var held = new object[] { true, first[1] };
-            Assert.That(pinch.Invoke(null, held), Is.False, "held pinch must not repeatedly activate panel controls");
-            var released = new object[] { false, held[1] };
-            Assert.That(pinch.Invoke(null, released), Is.False);
-            var nextPinch = new object[] { true, released[1] };
-            Assert.That(pinch.Invoke(null, nextPinch), Is.True);
+            HandSample(true, true, true, .8f, out clicked, out pressed);
+            Assert.That(pressed, Is.True);
+            Assert.That(clicked, Is.False, "held pinch must not repeatedly activate panel controls");
+            HandSample(true, true, false, 0f, out _, out _);
+            HandSample(true, true, true, .8f, out clicked, out _);
+            Assert.That(clicked, Is.False, "one-frame release flicker must not rearm the pinch");
+            HandSample(true, true, false, 0f, out _, out _);
+            HandSample(true, true, false, 0f, out _, out _);
+            HandSample(true, true, true, .8f, out clicked, out _);
+            Assert.That(clicked, Is.True, "two consecutive release samples must rearm the pinch");
         }
 
         [Test]
@@ -1371,14 +1457,11 @@ namespace Kreoda.QuestRuntime.Tests
             Call("Page", viewPage);
             var open = ActionButton(viewPage, "Riferimenti");
             Assert.That(open, Is.Not.Null);
-            var pinch = typeof(QuestControls).GetMethod("IndexPinchStarted", Private | BindingFlags.Static);
-            var start = new object[] { true, false };
-            Assert.That(pinch.Invoke(null, start), Is.True);
-            open.Click.Invoke();
+            HandButtonPress(open);
             Assert.That(page.gameObject.activeSelf, Is.True);
             var create = ActionButton(page, "Nuovo piano");
             Assert.That(create, Is.Not.Null);
-            create.Click.Invoke();
+            HandButtonPress(create);
             Assert.That(_controls.References.IsFormOpen, Is.False, "offline UI cannot create a local fake datum");
             Assert.That(_controls.References.Status, Does.Contain("Collega un PC"));
         }
@@ -1406,14 +1489,11 @@ namespace Kreoda.QuestRuntime.Tests
 
                 var viewPage = (Transform)typeof(QuestControls).GetField("_viewPage", Private).GetValue(_controls);
                 var page = (Transform)typeof(QuestControls).GetField("_referencePage", Private).GetValue(_controls);
-                var pinch = typeof(QuestControls).GetMethod("IndexPinchStarted", Private | BindingFlags.Static);
                 void HandPress(Transform targetPage, string label)
                 {
                     var button = ActionButton(targetPage, label);
                     Assert.That(button, Is.Not.Null, label);
-                    Assert.That(pinch.Invoke(null, new object[] { true, false }), Is.True, "index pinch must activate " + label);
-                    button.Click.Invoke();
-                    Assert.That(pinch.Invoke(null, new object[] { false, true }), Is.False, "release must not repeat " + label);
+                    HandButtonPress(button);
                 }
 
                 Call("Page", viewPage);
@@ -1561,12 +1641,20 @@ namespace Kreoda.QuestRuntime.Tests
         public void SourceHandoffCancelsHeldEditAndRequiresFreshPress()
         {
             _controls.Spatial = _root.AddComponent<QuestSpatialEdit>();
+            HandSample(true, true, false, 0f, out _, out _);
+            HandSample(true, true, false, 0f, out _, out _);
+            HandSample(true, true, true, .62f, out var clicked, out _);
+            Assert.That(clicked, Is.True);
+            HandSample(true, true, false, 0f, out _, out _);
+            HandSample(true, true, false, 0f, out _, out _);
             Call("SetPointerSource", 3);
             typeof(QuestSpatialEdit).GetField("_held", Private).SetValue(_controls.Spatial, true);
             typeof(QuestControls).GetField("_requireRelease", Private).SetValue(_controls, false);
             Call("SetPointerSource", 2);
             Assert.That(_controls.Spatial.Holding, Is.False);
             Assert.That(typeof(QuestControls).GetField("_requireRelease", Private).GetValue(_controls), Is.True);
+            HandSample(true, true, true, .62f, out clicked, out _);
+            Assert.That(clicked, Is.False, "source handoff must reset pinch rearming state");
         }
 
         [Test]

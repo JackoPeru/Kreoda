@@ -21,19 +21,24 @@ namespace Kreoda.QuestRuntime
         public string Status { get; private set; } = "Sezione spenta";
 
         string _sessionId, _documentId;
-        bool _hasIdentity, _hadViews;
+        bool _hasIdentity, _hadViews, _hasRefreshed;
 
         void Start()
         {
-            if (Connection != null) Connection.SceneChanged += Refresh;
+            if (Connection != null) Connection.SceneChanged += OnSceneChanged;
             Refresh();
+        }
+
+        void OnSceneChanged()
+        {
+            if (Connection == null || Connection.Section != this) Refresh();
         }
 
         void Update() => ObserveCurrentIdentity();
 
         void OnDestroy()
         {
-            if (Connection != null) Connection.SceneChanged -= Refresh;
+            if (Connection != null) Connection.SceneChanged -= OnSceneChanged;
             if (Connection != null && Connection.DisplayRoot != null)
                 foreach (var view in Connection.Views)
                 {
@@ -75,7 +80,8 @@ namespace Kreoda.QuestRuntime
                 Apply();
             }
             _hadViews = hasViews || (_hadViews && (Connection.PendingMeshCount > 0 || hasCanonicalBodies));
-            Apply();
+            if (!_hasRefreshed || Enabled || ZebraEnabled || CurvatureEnabled) Apply();
+            _hasRefreshed = true;
         }
 
         public bool TryEnable()

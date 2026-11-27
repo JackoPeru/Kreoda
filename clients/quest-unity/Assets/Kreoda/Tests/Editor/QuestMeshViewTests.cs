@@ -86,6 +86,74 @@ namespace Kreoda.QuestRuntime.Tests
         }
 
         [Test]
+        public void RayOutsideNativeBoundsMissesAndKeepsMissOutputs()
+        {
+            var body = new GameObject("CAD bounds miss");
+            try
+            {
+                var view = body.AddComponent<QuestMeshView>();
+                view.Upload(NativeFixture());
+                var bounds = body.GetComponent<MeshFilter>().sharedMesh.bounds;
+                var ray = new Ray(bounds.center + Vector3.right * (bounds.extents.x + .01f), Vector3.forward);
+
+                Assert.That(view.TryRaycast(ray, null, null, 1,
+                    out var triangle, out var point, out var distance), Is.False);
+                Assert.That(triangle, Is.EqualTo(-1));
+                Assert.That(point, Is.EqualTo(Vector3.zero));
+                Assert.That(distance, Is.EqualTo(1));
+            }
+            finally { UnityEngine.Object.DestroyImmediate(body); }
+        }
+
+        [Test]
+        public void NativeHitSurvivesReflectedNonuniformTransformFromInsideBounds()
+        {
+            var body = new GameObject("transformed CAD fixture");
+            try
+            {
+                var view = body.AddComponent<QuestMeshView>();
+                view.Upload(NativeFixture());
+                var mesh = body.GetComponent<MeshFilter>().sharedMesh;
+                var bounds = mesh.bounds;
+                var localOrigin = bounds.center;
+                var directions = new[] { Vector3.right, Vector3.left, Vector3.up, Vector3.down,
+                    Vector3.forward, Vector3.back, new Vector3(1, .173f, .317f),
+                    new Vector3(.219f, -1, .413f), new Vector3(.137f, .293f, -1),
+                    new Vector3(-.73f, .41f, .93f), new Vector3(.87f, -.29f, .51f) };
+                var baselineHits = new bool[directions.Length];
+                var baselineTriangles = new int[directions.Length];
+                var baselinePoints = new Vector3[directions.Length];
+                for (var i = 0; i < directions.Length; i++)
+                {
+                    baselineHits[i] = view.TryRaycast(new Ray(localOrigin, directions[i]), null, null, 1,
+                        out baselineTriangles[i], out baselinePoints[i], out _);
+                }
+                Assert.That(baselineHits.Any(hit => hit), Is.True,
+                    "fixture bounds center must hit native geometry along an axis ray");
+
+                body.transform.SetPositionAndRotation(new Vector3(1.2f, -.3f, 2.1f), Quaternion.Euler(17, 31, -9));
+                body.transform.localScale = new Vector3(-1.7f, .6f, 1.2f);
+                var worldOrigin = body.transform.TransformPoint(localOrigin);
+                var stableHit = false;
+                for (var i = 0; i < directions.Length && !stableHit; i++)
+                {
+                    if (!baselineHits[i]) continue;
+                    var worldTarget = body.transform.TransformPoint(localOrigin + directions[i]);
+                    var ray = new Ray(worldOrigin, worldTarget - worldOrigin);
+                    if (!view.TryRaycast(ray, null, null, 1,
+                        out var triangleHit, out var pointHit, out var distanceHit) ||
+                        triangleHit != baselineTriangles[i]) continue;
+                    var expectedPoint = body.transform.TransformPoint(baselinePoints[i]);
+                    Assert.That(Vector3.Distance(pointHit, expectedPoint), Is.LessThan(.00001f));
+                    Assert.That(distanceHit, Is.EqualTo(Vector3.Distance(worldOrigin, expectedPoint)).Within(.00001f));
+                    stableHit = true;
+                }
+                Assert.That(stableHit, Is.True, "reflected nonuniform transform changed a stable native triangle hit");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(body); }
+        }
+
+        [Test]
         public void ReplacingOneBodyRetainsItsObjectAndDisposesOnlyItsPreviousMesh()
         {
             var body = new GameObject("changed body");

@@ -202,4 +202,26 @@ public class SessionDiscoveryTests
         using var timeout = new CancellationTokenSource(5000);
         Assert.Empty(await SessionDiscovery.FindAsync(timeout.Token, target));
     }
+
+    public static IEnumerable<object[]> Pairing403Responses()
+    {
+        yield return new object[] { "{\"error\":\"PAIRING_DENIED\"}", "PAIRING_DENIED" };
+        yield return new object[] { "{", "UNAUTHORIZED" };
+        yield return new object[] { "[]", "UNAUTHORIZED" };
+        yield return new object[] { "{\"error\":\"UNKNOWN\"}", "UNAUTHORIZED" };
+        yield return new object[] { "{\"error\":\"PAIRING_DENIED\",\"padding\":\"" + new string('x', 8192) + "\"}", "UNAUTHORIZED" };
+    }
+
+    [Theory]
+    [MemberData(nameof(Pairing403Responses))]
+    public async Task AutomaticPairing403RequiresExactBoundedDenialBody(string body, string expectedCode)
+    {
+        await using var server = new LoopbackDiscoveryServer(9876)
+        { PairStatusCode = 403, PairResponseBody = body };
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var error = await Assert.ThrowsAsync<SessionException>(() => SessionDiscovery.PairAsync(server.Pc,
+            Guid.NewGuid().ToString("D"), SessionDiscovery.CreateCredential(), timeout.Token, true));
+        Assert.Equal(expectedCode, error.Code);
+        Assert.Single(server.PairRequests);
+    }
 }

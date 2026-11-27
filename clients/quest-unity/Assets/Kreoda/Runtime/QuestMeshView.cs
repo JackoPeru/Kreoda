@@ -378,6 +378,7 @@ namespace Kreoda.QuestRuntime
             var localOrigin = transform.InverseTransformPoint(worldRay.origin);
             var localDirection = transform.InverseTransformVector(direction);
             if (localDirection.sqrMagnitude < 1e-20f) return false;
+            if (_surface != null && !RayMayIntersectBounds(localOrigin, localDirection, _surface.bounds)) return false;
             var toRoot = sectionRoot != null ? sectionRoot.worldToLocalMatrix * transform.localToWorldMatrix : Matrix4x4.identity;
             var positions = _semantic.Positions;
             var indices = _semantic.Indices;
@@ -408,6 +409,45 @@ namespace Kreoda.QuestRuntime
             }
             return found;
         }
+
+        static bool RayMayIntersectBounds(Vector3 origin, Vector3 direction, Bounds bounds)
+        {
+            var min = bounds.min;
+            var max = bounds.max;
+            if (!Finite(origin) || !Finite(direction) || !Finite(min) || !Finite(max)) return true;
+
+            // This exceeds the triangle's barycentric epsilon in local units and absorbs float-rounding slack.
+            var padding = Mathf.Max(1e-6f, bounds.extents.magnitude * 1e-6f);
+            if (float.IsNaN(padding) || float.IsInfinity(padding)) return true;
+            bounds.Expand(padding * 2);
+            min = bounds.min;
+            max = bounds.max;
+            if (!Finite(min) || !Finite(max)) return true;
+
+            // Do not cap this interval: localDirection retains the normalized world ray's distance parameter.
+            var near = 0d;
+            var far = double.PositiveInfinity;
+            return IntersectBoundsAxis(origin.x, direction.x, min.x, max.x, ref near, ref far) &&
+                IntersectBoundsAxis(origin.y, direction.y, min.y, max.y, ref near, ref far) &&
+                IntersectBoundsAxis(origin.z, direction.z, min.z, max.z, ref near, ref far);
+        }
+
+        static bool IntersectBoundsAxis(float origin, float direction, float min, float max,
+            ref double near, ref double far)
+        {
+            if (direction == 0) return origin >= min && origin <= max;
+            var first = ((double)min - origin) / direction;
+            var last = ((double)max - origin) / direction;
+            if (first > last) { var swap = first; first = last; last = swap; }
+            if (first > near) near = first;
+            if (last < far) far = last;
+            return near <= far;
+        }
+
+        static bool Finite(Vector3 value) =>
+            !float.IsNaN(value.x) && !float.IsInfinity(value.x) &&
+            !float.IsNaN(value.y) && !float.IsInfinity(value.y) &&
+            !float.IsNaN(value.z) && !float.IsInfinity(value.z);
 
         static bool IntersectTriangle(Vector3 origin, Vector3 direction, Vector3 a, Vector3 b, Vector3 c, out float distance)
         {

@@ -69,6 +69,28 @@ namespace Kreoda.QuestRuntime.Tests
         }
 
         [Test]
+        public void FirstRefreshAppliesInactiveStateButRoutineRefreshSkipsIt()
+        {
+            var view = AddNativeView();
+            var renderer = view.GetComponent<MeshRenderer>();
+            renderer.SetPropertyBlock(null);
+
+            _section.Refresh();
+
+            var properties = new MaterialPropertyBlock();
+            renderer.GetPropertyBlock(properties);
+            Assert.That(properties.isEmpty, Is.False,
+                "first refresh must initialize render state after section recreation");
+
+            renderer.SetPropertyBlock(null);
+            properties.Clear();
+            _section.Refresh();
+            renderer.GetPropertyBlock(properties);
+            Assert.That(properties.isEmpty, Is.True,
+                "inactive refresh must not reapply analysis properties already initialized by mesh upload");
+        }
+
+        [Test]
         public void CurvaturePreservesNativeGeometryClippingAndPreviewAndExcludesZebra()
         {
             var view = AddNativeView();

@@ -29,6 +29,8 @@ internal sealed class LoopbackDiscoveryServer : IAsyncDisposable
     public DiscoveredSessionPc Pc => new(PcId, "Fixture PC", new Uri($"ws://127.0.0.1:{SessionPort}"), Bootstrap);
     public bool LegacyProof { get; set; }
     public bool RejectAuthentication { get; set; }
+    public int PairStatusCode { get; set; } = 200;
+    public string? PairResponseBody { get; set; }
     public int DropPairAcknowledgements;
     public ConcurrentQueue<JsonElement> PairRequests { get; } = new();
     public ConcurrentQueue<JsonElement> IdentifyRequests { get; } = new();
@@ -86,7 +88,7 @@ internal sealed class LoopbackDiscoveryServer : IAsyncDisposable
                 if (count == 0) throw new IOException("fixture body truncated");read += count;
             }
             using var json = JsonDocument.Parse(new string(body));var value = json.RootElement;
-            object response;var status = 200;
+            object response;var status = 200;byte[]? payloadOverride = null;
             if (first.Contains(" /identify ", StringComparison.Ordinal)) {
                 IdentifyRequests.Enqueue(value.Clone());
                 var device = value.GetProperty("deviceId").GetString()!;
@@ -102,21 +104,26 @@ internal sealed class LoopbackDiscoveryServer : IAsyncDisposable
                 }
             } else if (first.Contains(" /pair ", StringComparison.Ordinal)) {
                 PairRequests.Enqueue(value.Clone());
-                var installation = value.GetProperty("installationId").GetString()!;
-                var credential = value.GetProperty("credential").GetString()!;
-                string device;
-                lock (_gate) {
-                    if (!_installations.TryGetValue(installation, out var saved)) {
-                        saved = (credential, "device-" + Guid.NewGuid().ToString("D"));
-                        _installations.Add(installation, saved);_devices.Add(saved.DeviceId, credential);
+                if (PairStatusCode != 200) {
+                    status = PairStatusCode;response = new { };
+                    payloadOverride = Encoding.UTF8.GetBytes(PairResponseBody ?? "{}");
+                } else {
+                    var installation = value.GetProperty("installationId").GetString()!;
+                    var credential = value.GetProperty("credential").GetString()!;
+                    string device;
+                    lock (_gate) {
+                        if (!_installations.TryGetValue(installation, out var saved)) {
+                            saved = (credential, "device-" + Guid.NewGuid().ToString("D"));
+                            _installations.Add(installation, saved);_devices.Add(saved.DeviceId, credential);
+                        }
+                        if (saved.Credential != credential) throw new IOException("fixture enrollment credential changed");
+                        device = saved.DeviceId;
                     }
-                    if (saved.Credential != credential) throw new IOException("fixture enrollment credential changed");
-                    device = saved.DeviceId;
+                    if (Interlocked.Decrement(ref DropPairAcknowledgements) >= 0) return;
+                    response = new { version = 1, pcId = PcId, deviceId = device };
                 }
-                if (Interlocked.Decrement(ref DropPairAcknowledgements) >= 0) return;
-                response = new { version = 1, pcId = PcId, deviceId = device };
             } else { status = 404;response = new { error = "NOT_FOUND" }; }
-            var payload = JsonSerializer.SerializeToUtf8Bytes(response);
+            var payload = payloadOverride ?? JsonSerializer.SerializeToUtf8Bytes(response);
             var header = Encoding.ASCII.GetBytes($"HTTP/1.1 {status} Fixture\r\nContent-Type: application/json\r\nContent-Length: {payload.Length}\r\nConnection: close\r\n\r\n");
             await stream.WriteAsync(header, _stop.Token);await stream.WriteAsync(payload, _stop.Token);
         } catch (Exception e) when (e is IOException or SocketException or OperationCanceledException or ObjectDisposedException) { }

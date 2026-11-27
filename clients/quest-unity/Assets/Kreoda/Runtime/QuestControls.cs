@@ -3228,30 +3228,13 @@ namespace Kreoda.QuestRuntime
             var handIndex = left ? 0 : 1;
             var tracked = Pose(left, out ray, out orientation, out source);
             if (!tracked)
-            {
-                _pinching[handIndex] = false;
-                _pinchReleaseFrames[handIndex] = 0;
-                return false;
-            }
+                return UpdateHandPinch(left, false, false, 0f, out clicked, out pressed);
             if (source <= 2)
             {
                 var hand = left ? LeftHand : RightHand;
-                // Finger confidence prevents incidental pinches during partial
-                // tracking; release must remain stable for two frames to rearm.
-                var pinching = hand.GetFingerIsPinching(OVRHand.HandFinger.Index) &&
-                    hand.GetFingerPinchStrength(OVRHand.HandFinger.Index) >= .62f;
-                pressed = pinching;
-                if (pinching)
-                {
-                    clicked = !_pinching[handIndex] && _pinchReleaseFrames[handIndex] >= 2;
-                    _pinching[handIndex] = true;
-                    _pinchReleaseFrames[handIndex] = 0;
-                }
-                else
-                {
-                    _pinchReleaseFrames[handIndex] = Mathf.Min(2, _pinchReleaseFrames[handIndex] + 1);
-                    if (_pinchReleaseFrames[handIndex] == 2) _pinching[handIndex] = false;
-                }
+                return UpdateHandPinch(left, true,
+                    hand.GetFingerIsPinching(OVRHand.HandFinger.Index),
+                    hand.GetFingerPinchStrength(OVRHand.HandFinger.Index), out clicked, out pressed);
             }
             else
             {
@@ -3261,6 +3244,35 @@ namespace Kreoda.QuestRuntime
                 if (OVRInput.GetDown(OVRInput.Button.Two, controller)) TogglePanel();
                 _pinching[handIndex] = false;
                 _pinchReleaseFrames[handIndex] = 0;
+            }
+            return true;
+        }
+
+        internal bool UpdateHandPinch(bool left, bool tracked, bool fingerPinching, float strength,
+            out bool clicked, out bool pressed)
+        {
+            clicked = pressed = false;
+            var handIndex = left ? 0 : 1;
+            if (!tracked)
+            {
+                _pinching[handIndex] = false;
+                _pinchReleaseFrames[handIndex] = 0;
+                return false;
+            }
+            // Finger confidence prevents incidental pinches during partial
+            // tracking; release must remain stable for two frames to rearm.
+            var pinching = fingerPinching && strength >= .62f;
+            pressed = pinching;
+            if (pinching)
+            {
+                clicked = !_pinching[handIndex] && _pinchReleaseFrames[handIndex] >= 2;
+                _pinching[handIndex] = true;
+                _pinchReleaseFrames[handIndex] = 0;
+            }
+            else
+            {
+                _pinchReleaseFrames[handIndex] = Mathf.Min(2, _pinchReleaseFrames[handIndex] + 1);
+                if (_pinchReleaseFrames[handIndex] == 2) _pinching[handIndex] = false;
             }
             return true;
         }
@@ -3316,8 +3328,6 @@ namespace Kreoda.QuestRuntime
             button.Click.Invoke();
         }
 
-        static bool IndexPinchStarted(bool pressed, ref bool pinching)
-        { var clicked = pressed && !pinching;pinching = pressed;return clicked; }
         bool TwoHandInput()
         {
             bool Sample(bool left, out Vector3 point, out bool held, out int source)

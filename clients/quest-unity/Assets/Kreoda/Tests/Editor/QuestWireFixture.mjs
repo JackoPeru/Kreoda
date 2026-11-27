@@ -5,9 +5,10 @@ import { createSocket } from "node:dgram";
 import { createServer } from "node:http";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { once } from "node:events";
-const require = createRequire(new URL("../../../../../../apps/desktop/package.json", import.meta.url));
-const { WebSocketServer } = require("ws");
 const fixture = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const require = createRequire(process.env.KREODA_DESKTOP_PACKAGE || fixture.desktopPackage ||
+  new URL("../../../../../../apps/desktop/package.json", import.meta.url));
+const { WebSocketServer } = require("ws");
 const bytes = readFileSync(fixture.file);
 const sessionId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const documentId = "fixture-doc";
@@ -66,9 +67,9 @@ async function startMultiPcFixture() {
   await once(second, "listening");
   multiPcs.push(
     { id: pcAId, name: "Fixture PC A", ws: server,
-      audit: { bootstraps: [], authentications: [], hellos: 0, snapshots: 0 }, identities: new Map() },
+      audit: { bootstraps: [], pairRequests: 0, pairDenials: 0, authentications: [], hellos: 0, snapshots: 0 }, identities: new Map() },
     { id: pcBId, name: "Fixture PC B", ws: second,
-      audit: { bootstraps: [], authentications: [], hellos: 0, snapshots: 0 }, identities: new Map() },
+      audit: { bootstraps: [], pairRequests: 0, pairDenials: 0, authentications: [], hellos: 0, snapshots: 0 }, identities: new Map() },
   );
   multiPcs.forEach((pc, index) => {
     if (index > 0) pc.ws.on("connection", socket => automaticConnection(pc, socket));
@@ -100,6 +101,17 @@ async function startMultiPcFixture() {
         return;
       }
       if (request.url === "/pair" && request.method === "POST") {
+        pc.audit.pairRequests++;
+        if (fixture.pairResponseDelayMs > 0)
+          await new Promise(resolve => setTimeout(resolve, fixture.pairResponseDelayMs));
+        if (fixture.pairDeniedFirst && pc.audit.pairDenials === 0) {
+          pc.audit.pairDenials++;
+          if (fixture.pairDenialResponseDelayMs > 0)
+            await new Promise(resolve => setTimeout(resolve, fixture.pairDenialResponseDelayMs));
+          response.writeHead(403, { "Content-Type": "application/json" });
+          response.end(JSON.stringify({ error: "PAIRING_DENIED" }));
+          return;
+        }
         if (body.version !== 1 || body.pcId !== pc.id) { response.writeHead(403);response.end();return; }
         let identity = pc.identities.get(body.installationId);
         if (identity && identity.credential !== body.credential) { response.writeHead(403);response.end();return; }
@@ -125,7 +137,8 @@ async function startMultiPcFixture() {
   udp.on("message", (data, peer) => {
     try {
       const body = JSON.parse(data.toString("utf8"));
-      multiPcs.filter(pc => fixture.switchMode !== "legacy-offline" || pc.id === pcAId).forEach(pc => udp.send(JSON.stringify({ protocol: "kreoda-discovery", version: 1,
+      multiPcs.filter(pc => (fixture.switchMode !== "legacy-offline" || pc.id === pcAId) &&
+        (!fixture.onlyPcA || pc.id === pcAId)).forEach(pc => udp.send(JSON.stringify({ protocol: "kreoda-discovery", version: 1,
         nonce: body.nonce, pcId: pc.id, name: pc.name, sessionPort: pc.ws.address().port,
         bootstrapPort: pc.http.address().port }), peer.port, peer.address));
     } catch { }
@@ -145,7 +158,7 @@ const referenceSchema = id => ({ type: "object", properties: {
   ...(id === "UpdateDatum" ? { featureId: { type: "string", minLength: 1 } } : {}),
   definition: { anyOf: referenceOperations[id].map(type => ({ type: "object", properties: { type: { type: "string", const: type } } })) },
 }, required: id === "UpdateDatum" ? ["featureId", "definition"] : ["definition"] });
-const server = new WebSocketServer({ host: "0.0.0.0", port: 0 });
+const server = new WebSocketServer({ host: fixture.meshBackpressureMode ? "127.0.0.1" : "0.0.0.0", port: 0 });
 server.on("listening", async () => {
   if (fixture.multiPc) { await startMultiPcFixture();return; }
   if (fixture.legacyDiscoveryMode) {
@@ -186,7 +199,7 @@ server.on("connection", socket => {
   const connection = ++connectionCount;
   socket.on("message", async data => {
   const request = JSON.parse(data.toString());
-  if (fixture.datumMode) {
+  if (fixture.datumMode || fixture.meshBackpressureMode) {
     requests.push({ method: request.method, params: request.params, sessionId: request.sessionId, connection });
   }
   const reply = payload => socket.send(JSON.stringify({ requestId: request.requestId, ok: true, ...payload }));
@@ -205,8 +218,8 @@ server.on("connection", socket => {
       break;
     case "snapshot":
       reply({ sessionId, documentId, revision: fixture.revision, sketches: [],
-        bodies: [{ bodyId: "body-root", tip: fixture.featureId, history: [fixture.featureId] }],
-        features: [{ featureId: fixture.featureId, type: "Box", dependsOn: [], paramsMm: [100, 50, 10] }],
+        bodies: fixture.meshBackpressureMode ? [] : [{ bodyId: "body-root", tip: fixture.featureId, history: [fixture.featureId] }],
+        features: fixture.meshBackpressureMode ? [] : [{ featureId: fixture.featureId, type: "Box", dependsOn: [], paramsMm: [100, 50, 10] }],
         ...(fixture.datumMode ? { datums: [{ featureId: datumId, kind: "DatumPlane", status: "ok", dependsOn: [],
           definition: { type: "offset", base: { type: "principal", planeKind: "XY" }, offsetMm: 24 },
           resolved: { originMm: [0, 0, 24], xAxis: [1, 0, 0], yAxis: [0, 1, 0], normal: [0, 0, 1] } }] } : {}) });
@@ -247,8 +260,11 @@ server.on("connection", socket => {
     case "requestMeshLOD":
       if (request.params.expectedRevision !== fixture.revision || request.params.quality !== fixture.quality)
         throw new Error("wrong fixture mesh revision or quality");
+      const bodyId = fixture.meshBackpressureMode ? request.params.bodyId : "body-root";
+      if (fixture.meshBackpressureMode && !["body-backpressure-a", "body-backpressure-b", "body-backpressure-c"].includes(bodyId))
+        throw new Error("unexpected backpressure fixture body");
       reply({ result: { nativeRequestId: fixture.nativeId, sessionId, documentId, revision: fixture.revision,
-        bodyId: "body-root", featureId: fixture.featureId, tipId: fixture.featureId,
+        bodyId, featureId: fixture.featureId, tipId: fixture.featureId,
         quality: fixture.quality, byteLength: bytes.length } });
       socket.send(bytes);
       break;

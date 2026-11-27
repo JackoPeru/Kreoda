@@ -128,7 +128,15 @@ public static class SessionDiscovery
             installationId, credential, name = deviceName.Trim() }), Encoding.UTF8, "application/json");
         using var request = new HttpRequestMessage(HttpMethod.Post, pc.Bootstrap) { Content = content };
         using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
-        if ((int)response.StatusCode == 403) throw new SessionException("UNAUTHORIZED", "automatic device revoked");
+        if ((int)response.StatusCode == 403)
+        {
+            bool pairingDenied;
+            try { pairingDenied = await IsPairingDeniedResponseAsync(response, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception error) when (error is IOException || error is HttpRequestException) { pairingDenied = false; }
+            throw new SessionException(pairingDenied ? "PAIRING_DENIED" : "UNAUTHORIZED",
+                pairingDenied ? "automatic pairing denied on PC" : "automatic device revoked");
+        }
         response.EnsureSuccessStatusCode();
         // Read a bounded response instead of accepting an arbitrary HTTP body into memory.
         using var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
@@ -146,6 +154,31 @@ public static class SessionDiscovery
             deviceId == null || !deviceId.StartsWith("device-", StringComparison.Ordinal) || !Guid.TryParseExact(deviceId.Substring(7), "D", out _))
             throw new SessionException("BAD_PARAMS", "bootstrap identity mismatch");
         return deviceId;
+    }
+
+    static async Task<bool> IsPairingDeniedResponseAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        if (response.Content.Headers.ContentLength is long length && length > 8192) return false;
+        using var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+        var buffer = new byte[8193];var count = 0;
+        while (count < buffer.Length)
+        {
+            var read = await stream.ReadAsync(buffer, count, buffer.Length - count, ct).ConfigureAwait(false);
+            if (read == 0) break;count += read;
+        }
+        if (count > 8192) return false;
+        try
+        {
+            using var json = JsonDocument.Parse(new ReadOnlyMemory<byte>(buffer, 0, count));
+            var value = json.RootElement;
+            if (value.ValueKind != JsonValueKind.Object) return false;
+            var properties = value.EnumerateObject();
+            if (!properties.MoveNext() ||
+                properties.Current.Name != "error" || properties.Current.Value.ValueKind != JsonValueKind.String ||
+                properties.Current.Value.GetString() != "PAIRING_DENIED") return false;
+            return !properties.MoveNext();
+        }
+        catch (JsonException) { return false; }
     }
 
     /// <summary>Identify an already paired PC without sending its credential to a discovered endpoint.</summary>

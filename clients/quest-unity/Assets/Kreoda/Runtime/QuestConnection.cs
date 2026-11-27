@@ -46,6 +46,7 @@ namespace Kreoda.QuestRuntime
         public int TriangleBudget = 250000;
         public int DiscardedMeshes => System.Threading.Volatile.Read(ref _discardedMeshes);
         int _discardedMeshes;
+        long _aggregateTriangleCount;
         public event Action SceneChanged;
         public IReadOnlyCollection<QuestMeshView> Views => _views.Values;
         public IReadOnlyCollection<QuestDatumView> DatumViews => _datumViews.Values;
@@ -119,6 +120,9 @@ namespace Kreoda.QuestRuntime
         bool _destroyed;
         bool _applicationPaused;
         string _chosenPcId;
+        CancellationTokenSource _automaticBootstrapRun;
+        long _automaticBootstrapGeneration = -1;
+        AutomaticBootstrapPhase _automaticBootstrapPhase;
 #if UNITY_EDITOR
         static System.Net.IPEndPoint _editorDiscoveryTestTarget;
 #endif
@@ -128,14 +132,40 @@ namespace Kreoda.QuestRuntime
             public string Endpoint, DeviceId, Credential, LogicalId, PcId, Name, InstallationId;
             public SavedDevice Copy() => (SavedDevice)MemberwiseClone();
         }
+        enum AutomaticBootstrapPhase { None, Awaiting, Denied }
         sealed class Observation
         {
             public SceneObservationStamp Stamp;
             public SessionModelState Model;
-            public FeatureDescriptor[] Features;
+            public SurfaceFeatureLookup SurfaceFeatures;
             public SceneMeshTarget[] Targets;
             public JsonElement[] Datums;
             public bool Snapshot;
+        }
+
+        internal sealed class SurfaceFeatureLookup
+        {
+            readonly Dictionary<string, FeatureDescriptor> _byId = new Dictionary<string, FeatureDescriptor>(StringComparer.Ordinal);
+
+            internal SurfaceFeatureLookup(FeatureDescriptor[] features)
+            {
+                foreach (var feature in features ?? Array.Empty<FeatureDescriptor>())
+                    if (feature != null && !string.IsNullOrEmpty(feature.FeatureId) && !_byId.ContainsKey(feature.FeatureId))
+                        _byId.Add(feature.FeatureId, feature);
+            }
+
+            internal bool IsSurfaceFeature(string featureId)
+            {
+                if (string.IsNullOrEmpty(featureId) || !_byId.TryGetValue(featureId, out var feature)) return false;
+                if (IsSurfaceType(feature.Type)) return true;
+                if (feature.Type != "Instance" || feature.DependsOn?.Length != 1 ||
+                    string.IsNullOrEmpty(feature.DependsOn[0]) || !_byId.TryGetValue(feature.DependsOn[0], out var source)) return false;
+                return IsSurfaceType(source.Type);
+            }
+
+            static bool IsSurfaceType(string type) => type == "SurfaceExtrude" || type == "SurfaceRevolve" ||
+                type == "SurfaceLoft" || type == "SurfaceSew" || type == "SurfaceOffset" || type == "SurfaceSweep" ||
+                type == "SurfaceTrim" || type == "SurfaceExtend";
         }
 
 #if UNITY_EDITOR
@@ -205,6 +235,16 @@ namespace Kreoda.QuestRuntime
         void ResumeFromPause(string source)
         {
             if (!TryConsumeApplicationResume()) return;
+            lock (_gate)
+            {
+                if (_automaticBootstrapPhase != AutomaticBootstrapPhase.None &&
+                    _automaticBootstrapRun != null && ReferenceEquals(_run, _automaticBootstrapRun) &&
+                    !_automaticBootstrapRun.IsCancellationRequested)
+                {
+                    UnityEngine.Debug.Log("KREODA_RESUME preserved_automatic_bootstrap phase=" + _automaticBootstrapPhase);
+                    return;
+                }
+            }
             if (Connected && Client?.IsConnected == true)
             {
                 UnityEngine.Debug.Log("KREODA_RESUME preserved_connected");
@@ -255,6 +295,7 @@ namespace Kreoda.QuestRuntime
             bool storageUpdated = true;
             lock (_gate)
             {
+                ClearAutomaticBootstrapLocked();
                 _run?.Cancel();
                 _run?.Dispose();
                 _run = null;
@@ -293,6 +334,7 @@ namespace Kreoda.QuestRuntime
             CancellationTokenSource run;
             lock (_gate)
             {
+                ClearAutomaticBootstrapLocked();
                 _run?.Cancel();
                 _run?.Dispose();
                 run = _run = new CancellationTokenSource();
@@ -403,6 +445,8 @@ namespace Kreoda.QuestRuntime
                                 peers.Any(peer => peer.Endpoint == new Uri(activeSaved.Endpoint));
                             if (selected == null && peers.Length != 0 && (!savedEndpointAvailable || savedAddressRejected))
                                 throw new SessionException("CHOOSE_PC", "select a local PC by name");
+                            bool freshAuthenticationWindow = false;
+                            CancellationTokenSource authenticationDeadline = null;
                             if (selected != null)
                             {
                                 pcCredentials.TryGetValue(selected.PcId, out var cached);
@@ -433,16 +477,28 @@ namespace Kreoda.QuestRuntime
                                     // Persist this PC's pending identity before bootstrap for lost-ack retries.
                                     saved.Endpoint = "";
                                     pcCredentials = PersistPendingPcCredential(run, generation, pcCredentials, activeForCache, saved);
-                                    saved.DeviceId = await PairPcAsync(selected, saved, deadline.Token).ConfigureAwait(false);
+                                    MarkAutomaticBootstrap(run, generation);
+                                    using (var bootstrapDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                                    {
+                                        bootstrapDeadline.CancelAfter(TimeSpan.FromSeconds(35));
+                                        saved.DeviceId = await PairPcAsync(selected, saved, bootstrapDeadline.Token).ConfigureAwait(false);
+                                    }
+                                    freshAuthenticationWindow = true;
                                 }
                                 saved.Endpoint = selected.Endpoint.AbsoluteUri;saved.PcId = selected.PcId;saved.Name = selected.Name;
                                 commitSaved = true;cachePerPc = true;
                             }
-                            if (selected == null) saved = activeSaved;
+                            else saved = activeSaved;
                             if (saved == null || string.IsNullOrEmpty(saved.Endpoint) || string.IsNullOrEmpty(saved.DeviceId))
                                 throw new SessionException("SEARCHING_PC", "no local PC available");
-                            client = await SessionClient.ConnectDeviceAsync(new Uri(saved.Endpoint), saved.DeviceId,
-                                saved.Credential, "quest", deadline.Token, saved.LogicalId).ConfigureAwait(false);
+                            if (freshAuthenticationWindow)
+                            {
+                                authenticationDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                                authenticationDeadline.CancelAfter(TimeSpan.FromSeconds(15));
+                            }
+                            using (authenticationDeadline)
+                                client = await SessionClient.ConnectDeviceAsync(new Uri(saved.Endpoint), saved.DeviceId,
+                                    saved.Credential, "quest", (authenticationDeadline ?? deadline).Token, saved.LogicalId).ConfigureAwait(false);
                         }
                     }
                     var connectedClient = client;
@@ -495,6 +551,8 @@ namespace Kreoda.QuestRuntime
                         var connectedName = saved?.Name;
                         Post(run, () => { if (_scene.ConnectionGeneration != generation ||
                             !ReferenceEquals(_client, connectedClient)) return;
+                            if (ReferenceEquals(_automaticBootstrapRun, run) && _automaticBootstrapGeneration == generation)
+                                ClearAutomaticBootstrapLocked();
                             Connected = true; Status = string.IsNullOrEmpty(connectedName) ? "Connesso al PC" : "Connesso a " + connectedName; UnityEngine.Debug.Log("KREODA_CONNECTED"); });
                         attempt = 0;legacyEndpointUnavailable = false;
                         while (!ct.IsCancellationRequested)
@@ -521,6 +579,7 @@ namespace Kreoda.QuestRuntime
                 {
                     if (legacyIdentity && error is System.Net.WebSockets.WebSocketException)
                         legacyEndpointUnavailable = true;
+                    var pairingDenied = error is SessionException denied && denied.Code == "PAIRING_DENIED";
                     var unauthorized = error is SessionException session && session.Code == "UNAUTHORIZED";
                     long failureGeneration = -1;
                     lock (_gate)
@@ -531,6 +590,15 @@ namespace Kreoda.QuestRuntime
                             _latest = null;
                             _scene.InvalidateConnection();
                             failureGeneration = _scene.ConnectionGeneration;
+                            if (ReferenceEquals(_automaticBootstrapRun, run))
+                            {
+                                if (pairingDenied)
+                                {
+                                    _automaticBootstrapGeneration = failureGeneration;
+                                    _automaticBootstrapPhase = AutomaticBootstrapPhase.Denied;
+                                }
+                                else ClearAutomaticBootstrapLocked();
+                            }
                         }
                     }
                     Post(run, () =>
@@ -552,13 +620,14 @@ namespace Kreoda.QuestRuntime
                             AvailablePcs = offeredPcs;
                         Status = error is SessionException state && state.Code == "CHOOSE_PC" ? "Scegli il PC dal nome" :
                             error is SessionException searching && searching.Code == "SEARCHING_PC" ? "Ricerca del PC locale…" :
+                            pairingDenied ? "Abbinamento rifiutato" :
                             unauthorized ? "Accesso revocato dal PC" :
                             code != null ? "Associazione fallita: verifica codice e rete" : "Offline: modello conservato. Riconnessione…";
                         UnityEngine.Debug.LogWarning("KREODA_CONNECTION_ERROR " + error.GetType().Name +
                             (error is SessionException failure ? " " + failure.Code : ""));
                     });
                     // Never keep guessing a one-use pairing code or revoked credential.
-                    if (code != null || unauthorized) break;
+                    if (code != null || unauthorized || pairingDenied) break;
                     try { await Task.Delay(TimeSpan.FromSeconds(Math.Min(30, 1 << Math.Min(++attempt, 5))), ct).ConfigureAwait(false); }
                     catch (OperationCanceledException) { break; }
                 }
@@ -567,6 +636,28 @@ namespace Kreoda.QuestRuntime
         }
 
         bool Current(CancellationTokenSource run) => !_destroyed && ReferenceEquals(_run, run);
+        void MarkAutomaticBootstrap(CancellationTokenSource run, long generation)
+        {
+            lock (_gate)
+            {
+                EnsureCurrentConnection(run, generation);
+                _automaticBootstrapRun = run;
+                _automaticBootstrapGeneration = generation;
+                _automaticBootstrapPhase = AutomaticBootstrapPhase.Awaiting;
+            }
+            Post(run, () =>
+            {
+                if (_scene.ConnectionGeneration == generation && ReferenceEquals(_automaticBootstrapRun, run) &&
+                    _automaticBootstrapGeneration == generation && _automaticBootstrapPhase == AutomaticBootstrapPhase.Awaiting)
+                    Status = "Conferma sul PC";
+            });
+        }
+        void ClearAutomaticBootstrapLocked()
+        {
+            _automaticBootstrapRun = null;
+            _automaticBootstrapGeneration = -1;
+            _automaticBootstrapPhase = AutomaticBootstrapPhase.None;
+        }
         string CredentialCachePath => _credentialFile + ".pcs";
 
         static SavedDevice FromPcCredential(QuestPcCredentialRecord value) => new SavedDevice {
@@ -681,6 +772,7 @@ namespace Kreoda.QuestRuntime
         {
             var bodies = model.Bodies.Select(b => JsonSerializer.Deserialize<BodyDescriptor>(b.GetRawText())).ToArray();
             var features = model.Features.Select(f => JsonSerializer.Deserialize<FeatureDescriptor>(f.GetRawText())).ToArray();
+            var surfaceFeatures = BuildSurfaceFeatureLookup(features);
             var changed = new HashSet<string>(delta?.ChangedMeshIds ?? Array.Empty<string>(), StringComparer.Ordinal);
             var targets = bodies.Where(ShouldRenderBody).Select(b => new SceneMeshTarget(b.BodyId, null, b.Tip, model.SessionId,
                 model.DocumentId, model.Revision)).ToList();
@@ -701,31 +793,15 @@ namespace Kreoda.QuestRuntime
                     bodies.Where(b => ChangedBodyMatches(b, changed)).Select(b => b.BodyId),
                     features.Where(f => f.Type == "Instance" && changed.Contains(f.FeatureId)).Select(f => f.FeatureId));
                 if (stamp.Sequence == 0) return;
-                _latest = new Observation { Stamp = stamp, Model = model, Features = features, Targets = targets.ToArray(),
+                _latest = new Observation { Stamp = stamp, Model = model, SurfaceFeatures = surfaceFeatures, Targets = targets.ToArray(),
                     Datums = model.Datums.Select(datum => datum.Clone()).ToArray(), Snapshot = delta == null };
             }
         }
 
-        internal static bool IsSurfaceFeature(FeatureDescriptor[] features, string featureId)
-        {
-            var byId = (features ?? Array.Empty<FeatureDescriptor>())
-                .Where(feature => feature != null && !string.IsNullOrEmpty(feature.FeatureId))
-                .GroupBy(feature => feature.FeatureId, StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
-            if (string.IsNullOrEmpty(featureId) || !byId.TryGetValue(featureId, out var feature)) return false;
-            if (feature.Type == "SurfaceExtrude" || feature.Type == "SurfaceRevolve" ||
-                feature.Type == "SurfaceLoft" || feature.Type == "SurfaceSew" ||
-                feature.Type == "SurfaceOffset" || feature.Type == "SurfaceSweep" ||
-                feature.Type == "SurfaceTrim" || feature.Type == "SurfaceExtend")
-                return true;
-            if (feature.Type != "Instance" || feature.DependsOn?.Length != 1 ||
-                string.IsNullOrEmpty(feature.DependsOn[0]) ||
-                !byId.TryGetValue(feature.DependsOn[0], out var source)) return false;
-            return source.Type == "SurfaceExtrude" || source.Type == "SurfaceRevolve" ||
-                source.Type == "SurfaceLoft" || source.Type == "SurfaceSew" ||
-                source.Type == "SurfaceOffset" || source.Type == "SurfaceSweep" ||
-                source.Type == "SurfaceTrim" || source.Type == "SurfaceExtend";
-        }
+        internal static SurfaceFeatureLookup BuildSurfaceFeatureLookup(FeatureDescriptor[] features) => new SurfaceFeatureLookup(features);
+
+        internal static bool IsSurfaceFeature(FeatureDescriptor[] features, string featureId) =>
+            BuildSurfaceFeatureLookup(features).IsSurfaceFeature(featureId);
 
         static FeatureDescriptor[] FeatureSnapshot(SessionModelState model) => model?.Features == null
             ? Array.Empty<FeatureDescriptor>()
@@ -758,13 +834,20 @@ namespace Kreoda.QuestRuntime
             foreach (var key in plan.Removed)
             {
                 _wantedQuality.Remove(key);
-                if (_views.TryGetValue(key, out var view)) { Destroy(view.gameObject); _views.Remove(key); }
+                if (_views.TryGetValue(key, out var view))
+                {
+                    Destroy(view.gameObject);
+                    _views.Remove(key);
+                    TriangleCount = Interlocked.Add(ref _aggregateTriangleCount, -view.TriangleCount);
+                }
             }
             foreach (var ticket in plan.Requests)
             {
                 var wanted = _wantedQuality.TryGetValue(ticket.Key, out var preference) ? preference : MeshLod.Interactive;
                 var count = _views.TryGetValue(ticket.Key, out var previous) ? previous.TriangleCount : 0;
-                StartMesh(run, client, ticket, (int)LodPolicy.ForBody(count, TriangleBudget, wanted), observation.Features);
+                StartMesh(run, client, ticket, (int)LodPolicy.ForBody(count, TriangleBudget, wanted),
+                    observation.SurfaceFeatures.IsSurfaceFeature(ticket.Target.FeatureId),
+                    automaticDefault: !_wantedQuality.ContainsKey(ticket.Key));
             }
             if (plan.Removed.Count > 0 || datumChanged) NotifySceneChanged();
         }
@@ -817,19 +900,19 @@ namespace Kreoda.QuestRuntime
         void NotifySceneChanged()
         {
             TriangleCount = _views.Values.Sum(view => (long)view.TriangleCount);
+            Interlocked.Exchange(ref _aggregateTriangleCount, TriangleCount);
             UnityEngine.Debug.Log("KREODA_MODEL objects=" + _views.Count + " triangles=" + TriangleCount);
             if (Section != null) Section.Refresh();
             SceneChanged?.Invoke();
         }
 
         void StartMesh(CancellationTokenSource run, SessionClient client, SceneMeshRequestTicket ticket, int quality,
-            FeatureDescriptor[] featureSnapshot = null)
+            bool isSurfaceFeature, bool automaticDefault = false)
         {
             if (_jobs.TryGetValue(ticket.Key, out var prior)) prior.Cancel();
             var job = CancellationTokenSource.CreateLinkedTokenSource(run.Token);
             _jobs[ticket.Key] = job;
-            _ = Task.Run(() => Download(run, client, ticket, job, quality,
-                featureSnapshot ?? Array.Empty<FeatureDescriptor>()));
+            _ = Task.Run(() => Download(run, client, ticket, job, quality, isSurfaceFeature, automaticDefault));
         }
 
         public bool RequestQuality(QuestMeshView view, MeshLod wanted)
@@ -846,14 +929,15 @@ namespace Kreoda.QuestRuntime
                 var ticket = _scene.RequestRefresh(key);
                 if (ticket == null) { Status = "Attendi la mesh aggiornata prima di cambiare dettaglio"; return false; }
                 _wantedQuality[key] = wanted;
-                StartMesh(_run, _client, ticket, (int)wanted, FeatureSnapshot(_client.Model));
+                StartMesh(_run, _client, ticket, (int)wanted,
+                    IsSurfaceFeature(FeatureSnapshot(_client.Model), ticket.Target.FeatureId));
                 Status = wanted == MeshLod.Inspection ? "Richiesta dettaglio ispezione" : "Richiesta dettaglio interattivo";
                 return true;
             }
         }
 
         async Task Download(CancellationTokenSource run, SessionClient client, SceneMeshRequestTicket ticket,
-            CancellationTokenSource job, int quality, FeatureDescriptor[] featureSnapshot)
+            CancellationTokenSource job, int quality, bool isSurfaceFeature, bool automaticDefault)
         {
             var watch = Stopwatch.StartNew();
             bool queued = false;
@@ -862,13 +946,16 @@ namespace Kreoda.QuestRuntime
                 await _meshSlots.WaitAsync(job.Token).ConfigureAwait(false);
                 try
                 {
+                    var requestQuality = automaticDefault && quality == (int)MeshLod.Interactive && TriangleBudget > 0 &&
+                        Interlocked.Read(ref _aggregateTriangleCount) >= TriangleBudget
+                        ? (int)MeshLod.Preview : quality;
                     for (int attempt = 0; attempt < 3 && _scene.IsCurrent(ticket); attempt++)
                     {
                         try
                         {
                             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(job.Token);
                             deadline.CancelAfter(TimeSpan.FromSeconds(20));
-                            var mesh = await client.RequestMeshLodAsync(ticket.Target.BodyId, quality, ticket.Target.DocumentId,
+                            var mesh = await client.RequestMeshLodAsync(ticket.Target.BodyId, requestQuality, ticket.Target.DocumentId,
                                 ticket.Target.Revision, deadline.Token, ticket.Target.InstanceId).ConfigureAwait(false);
                             if (!_scene.IsCurrent(ticket)) return;
                             lock (_gate)
@@ -894,13 +981,13 @@ namespace Kreoda.QuestRuntime
                                                     view.PreviewMaterial = PreviewMaterial;
                                                     view.SectionCapMaterial = SectionCapMaterial;
                                                     view.SectionContourMaterial = SectionContourMaterial;
-                                                    try { view.SetSurfaceGeometry(IsSurfaceFeature(featureSnapshot, ticket.Target.FeatureId));
+                                                    try { view.SetSurfaceGeometry(isSurfaceFeature);
                                                         view.Upload(mesh); _views.Add(ticket.Key, view); }
                                                     catch { Destroy(body); throw; }
                                                 }
                                                 else
                                                 {
-                                                    view.SetSurfaceGeometry(IsSurfaceFeature(featureSnapshot, ticket.Target.FeatureId));
+                                                    view.SetSurfaceGeometry(isSurfaceFeature);
                                                     view.Upload(mesh);
                                                 }
                                                 MeshMilliseconds = watch.Elapsed.TotalMilliseconds;
@@ -944,7 +1031,11 @@ namespace Kreoda.QuestRuntime
                                             currentModel.Revision == ticket.Target.Revision)
                                             Status = "Caricamento CAD fallito: riconnetti per riprovare";
                                     }
-                                    finally { CleanupJob(ticket, job); }
+                                    finally
+                                    {
+                                        try { CleanupJob(ticket, job); }
+                                        finally { _meshSlots.Release(); }
+                                    }
                                 });
                                 queued = true;
                             }
@@ -954,7 +1045,7 @@ namespace Kreoda.QuestRuntime
                         { await Task.Delay(TimeSpan.FromSeconds(attempt + 1), job.Token).ConfigureAwait(false); }
                     }
                 }
-                finally { _meshSlots.Release(); }
+                finally { if (!queued) _meshSlots.Release(); }
             }
             catch (Exception)
             {
@@ -1105,7 +1196,7 @@ namespace Kreoda.QuestRuntime
             lock (_gate)
             {
                 if (_destroyed) return;
-                _destroyed = true; _run?.Cancel(); _run?.Dispose(); _client = null; _scene.InvalidateConnection();
+                _destroyed = true; ClearAutomaticBootstrapLocked(); _run?.Cancel(); _run?.Dispose(); _client = null; _scene.InvalidateConnection();
             }
             CancelMeshes();
             foreach (var view in _views.Values) if (view != null)
