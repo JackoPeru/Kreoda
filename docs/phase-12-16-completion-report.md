@@ -16,7 +16,7 @@ and the open-work ledger in
 | Suite | Result |
 | --- | --- |
 | Native Release (OCCT 8.0.1) | **446/446 gtest**; **449/449 CTest** including the three crash-barrier controls (94.8 s) |
-| Desktop unit (vitest) | **656/656** across 99 files |
+| Desktop unit (vitest) | **663/663** across 100 files |
 | Protocol / command schema / units / plugin-SDK | **75/75**, **34/34**, **4/4**, **2/2** |
 | Managed .NET | **479/479** (SessionClient 204, ModelingAgent 94, HermesBridge 148, Benchmark 33), 0 failed/notExecuted |
 | Session contract | `pnpm check:session-contract` exit 0 — 69 DTO schemas regenerated identically |
@@ -25,8 +25,8 @@ and the open-work ledger in
 | [solo] native configurations flow | PASS (17.0 s) — two solids, B-Rep, Undo/Redo, persistence and Desktop requery |
 | Crash/recovery gate (`test:e2e:crash:full`, hidden) | **32/32 passed** (7.0 min, rerun on `3e5b6b9`); `SolverCrashBarrierControl` passed; `PHASE10_CRASH_GATE {"passed":true,"production_core_restored":true}` and the worktree core restored with barriers OFF |
 | Phase 14 deterministic native seven-fixture benchmark | **7/7 geometry, 7/7 fully checked, 0 failures** (1.9 min, real MCP → installed native) |
-| Installed runtime smoke | PASS — packaged `Kreoda.exe` + kernel `C5764C5F…`; hidden box 60000 mm³ at revision 1; ASAR contains the pairing consent and discard guard; `THIRD-PARTY-NOTICES.md` (1742 B) shipped in `resources/`; re-run after deploying the `8f3d780` payload |
-| Installed Desktop payload | Exact `8f3d780` bytes deployed from the validated Setup `6F1D2672…` nupkg: `app.asar` `8A140050…` (264,216,916 B), `kreoda-core.exe` `C5764C5F…` (2,811,904 B), `LICENSES.chromium.html` `7B328B8C…` (20,472,830 B); rollback-15 under `.artifacts/desktop-deploy-20261127-release` holds `09DAF8F4…` / `660AD848…`; the 46 runtime DLL names are unchanged and `msvcp140_2.dll` is present |
+| Installed runtime smoke | PASS — packaged `Kreoda.exe` + kernel `C5764C5F…`; hidden box 60000 mm³ at revision 1; ASAR contains the pairing consent and discard guard; `THIRD-PARTY-NOTICES.md` (1742 B) shipped in `resources/`; re-run on the consent ASAR `26372684…` |
+| Installed Desktop payload | `app.asar` `26372684…` (264,217,125 B; only `.vite/build/main.cjs` differs from `8A140050…`), `kreoda-core.exe` `C5764C5F…` (2,811,904 B), `LICENSES.chromium.html` `7B328B8C…` (20,472,830 B); rollback chain: `8A140050…` under `.artifacts/desktop-consent-timeout-parent-20261127/deployment/previous.app.asar`, older `09DAF8F4…` / `660AD848…` under `.artifacts/desktop-deploy-20261127-release`; the 46 runtime DLL names are unchanged and `msvcp140_2.dll` is present |
 | Quest Unity EditMode suite | **339/339 passed**, 0 failed, 0 skipped (`Unity -batchmode -nographics -runTests -testPlatform EditMode` with the current managed plugins and `node` on PATH) |
 | Quest ARM64 APK + install | Installed `KreodaQuest.apk` 44,408,661 B, SHA256 `6C9B24988D9212F014E18D3ADEF37274A732C2FB0CD4EED7A2F3B2FCE908FE43` (consent + mesh backpressure, versionCode 1, `arm64-v8a`, same v2 signer) with authorized USB `adb install -r --no-streaming`; readback `base.apk` has the same SHA, `firstInstallTime` 2026-10-10 retained, `lastUpdateTime` 2026-11-27 13:32:29; device remained Asleep/off-head with no app PID. |
 | Quest 3 live session | `KREODA_DISCOVERY peers=1` → `KREODA_CONNECTED`; Desktop box `box-qa-1794525479622` (revision 1) delivered as `KREODA_MESH_APPLIED revision=1` and `KREODA_MODEL objects=1 triangles=12`; TCP `192.168.1.11:44414 → 192.168.1.7:63803` established. Evidence: [`superpowers/evidence/2026-11-13-quest-device`](superpowers/evidence/2026-11-13-quest-device/README.md) |
@@ -69,8 +69,15 @@ inputs against the build tree used for the suite).
 - **Runtime.** Native mesh-cache reuse, coarse preview remeshing, Desktop open-framing, and the Quest
   first-use consent/mesh-backpressure/pointer/section changes are integrated. The consent APK
   `6C9B2498…` is installed and read back exactly; the device is asleep/off-head. The portable Windows
-  runtime carries the exact `8f3d780` bytes (ASAR `8A140050…`, core `C5764C5F…`) extracted from the
-  validated Setup, and the hidden installed smoke passes with a 60000 mm³ box.
+  runtime carries the consent ASAR `26372684…` over the validated `8f3d780` core `C5764C5F…` and
+  Chromium notices, and the hidden installed smoke passes with a 60000 mm³ box.
+- **Quest first-pairing consent.** The native prompt now aborts at 30 s, denies a late Allow, clears its
+  timer and holds the discovery consent lock until the dialog settles. Unit 7/7, `session-discovery`
+  6/6, tsc/build; packaged ASAR `26372684…` (only `.vite/build/main.cjs` differs). Real private-desktop
+  dialog: positive control approved in 107 ms; the no-approval control returned HTTP 403 after
+  30,139 ms with zero approval dispatches. Physical Quest over the LAN: discovery, one `/pair` POST,
+  one tagged dialog approved at 18.2 s, `identify` v2, rev0→rev1, one 60000 mm³ box, reconnect, one
+  trust record removed after the run; Quest asleep before/after, APK `6C9B2498…` unchanged, QA JAR removed.
 - **Suites.** Desktop 656/656, managed .NET 479/479, native CTest 449/449, Unity EditMode 339/339;
   the full hidden E2E and the crash gate are re-run for this source before release.
 

@@ -12,6 +12,7 @@ import { SessionRelay, type SessionDelta, type SessionSelection } from "./sessio
 import { installSessionAgentIpc } from "./session-agent";
 import { SessionDevices } from "./session-devices";
 import { preparePrivateVoiceStartup, type PrivateVoiceStartup } from "./session-voice-config";
+import { createSessionConsentHandler } from "./session-consent";
 import { AutomaticSessionHost } from "./session-discovery";
 import { hostname } from "node:os";
 import { sessionInterfaces } from "./session-listener";
@@ -231,24 +232,13 @@ if (backgroundTest || app.hasSingleInstanceLock()) app.whenReady().then(async ()
   // Normal startup discovers native Quest clients. Hidden test profiles never advertise on LAN.
   const automaticLoopbackTest = backgroundTest && process.env["KREODA_AUTOMATIC_LOOPBACK_TEST"] === "1";
   if (devices && (!backgroundTest || automaticLoopbackTest) && !sessionRelay.connectionStatus().listener) {
+    const authorizePair = createSessionConsentHandler(() => mainWindow,
+      (window, options) => dialog.showMessageBox(window, options));
     automaticSession = new AutomaticSessionHost(devices, sessionRelay, hostname(), automaticLoopbackTest,
       {
         // Hidden test runs auto-approve like the discard dialog: no user is
         // present, and production keeps the explicit consent prompt.
-        authorizePair: automaticLoopbackTest ? async () => true : async (name) => {
-          if (!mainWindow || mainWindow.isDestroyed()) return false;
-          const safeName = name.replace(/[\x00-\x1f\x7f]/g, "").slice(0, 64);
-          const decision = await Promise.race([
-            dialog.showMessageBox(mainWindow, {
-              type: "question", title: "Kreoda device pairing",
-              message: `Allow "${safeName}" to connect to this PC?`,
-              detail: "The device is on your local network. Approve only if you started pairing it now.",
-              buttons: ["Deny", "Allow"], defaultId: 0, cancelId: 0, noLink: true,
-            }).then(result => result.response === 1),
-            new Promise<false>(resolve => setTimeout(() => resolve(false), 30_000)),
-          ]);
-          return decision;
-        },
+        authorizePair: automaticLoopbackTest ? async () => true : authorizePair,
       });
     await automaticSession.start();
   }
