@@ -11,24 +11,24 @@ It replaces the earlier interim status in
 and the open-work ledger in
 [`superpowers/evidence/2026-11-12-baseline-verification.md`](superpowers/evidence/2026-11-12-baseline-verification.md).
 
-## Verified suites (2026-11-17, current source)
+## Verified suites (current source, 2026-11-27)
 
 | Suite | Result |
 | --- | --- |
 | Native Release (OCCT 8.0.1) | **446/446 gtest**; **449/449 CTest** including the three crash-barrier controls (94.8 s) |
-| Desktop unit (vitest) | **653/653** across 98 files |
-| Protocol / command schema / units / plugin-SDK | **75/75**, **32/32**, **4/4**, **2/2** |
-| Managed .NET | **474/474** (SessionClient 199, ModelingAgent 94, HermesBridge 148, Benchmark 33), 0 failed/notExecuted |
+| Desktop unit (vitest) | **656/656** across 99 files |
+| Protocol / command schema / units / plugin-SDK | **75/75**, **34/34**, **4/4**, **2/2** |
+| Managed .NET | **479/479** (SessionClient 204, ModelingAgent 94, HermesBridge 148, Benchmark 33), 0 failed/notExecuted |
 | Session contract | `pnpm check:session-contract` exit 0 — 69 DTO schemas regenerated identically |
 | Desktop production build | `tsc --noEmit` + renderer/main/preload Vite builds exit 0 |
-| Desktop E2E (real Electron + real native kernel) | **105 passed / 0 failed / 3 skipped** (`KREODA_BACKGROUND_TEST=1`, serial, 31.5 min). Skips: `phase10-installed` (disposable-CI-runner only), `phase10-file-picker` (native OS dialogs), `phase14-hermes-live` (live gateway). |
+| Desktop E2E (real Electron + real native kernel) | **105 passed / 0 failed / 3 skipped** (`KREODA_BACKGROUND_TEST=1`, serial, 32.4 min, rerun on `3e5b6b9`). Skips: `phase10-installed` (disposable-CI-runner only), `phase10-file-picker` (native OS dialogs), `phase14-hermes-live` (live gateway). |
 | [solo] native configurations flow | PASS (17.0 s) — two solids, B-Rep, Undo/Redo, persistence and Desktop requery |
-| Crash/recovery gate (`test:e2e:crash:full`, hidden) | **32/32 passed** (6.5 min); `SolverCrashBarrierControl` passed; `PHASE10_CRASH_GATE {"passed":true,"production_core_restored":true}` and the worktree core restored with barriers OFF |
+| Crash/recovery gate (`test:e2e:crash:full`, hidden) | **32/32 passed** (7.0 min, rerun on `3e5b6b9`); `SolverCrashBarrierControl` passed; `PHASE10_CRASH_GATE {"passed":true,"production_core_restored":true}` and the worktree core restored with barriers OFF |
 | Phase 14 deterministic native seven-fixture benchmark | **7/7 geometry, 7/7 fully checked, 0 failures** (1.9 min, real MCP → installed native) |
-| Installed runtime smoke | PASS — packaged `Kreoda.exe` + kernel `C6C533A9…`; hidden box 60000 mm³; ASAR contains the pairing consent and discard guard; `THIRD-PARTY-NOTICES.md` (1742 B) shipped in `resources/` |
-| Installed Desktop payload | `app.asar` `7A6E96C0…` (283,527,406 B) and `kreoda-core.exe` `C6C533A9…` (2,811,392 B) deployed; rollback-14 under `.artifacts/desktop-deploy-20261117-hardening` holds `1BE80547…` / `6C50891B…`; the 45 runtime DLL names are unchanged |
-| Quest Unity EditMode suite | **325/325 passed**, 0 failed, 0 skipped (`Unity -batchmode -nographics -runTests -testPlatform EditMode` with the current managed plugins and `node` on PATH) |
-| Quest ARM64 APK + install | Installed `arm64-20261116-4` (44,393,505 B, `arm64-v8a`, SHA256 `20DA5CEA…`), installed with `adb install -r` on serial `2G0YC1ZFB8043H`: data retained (`firstInstallTime` 2026-10-10), signature accepted, stereo frame shows the three-pill Home belt. The later `QuestConnection`/`QuestVoice` hardening is covered by the 325-test EditMode suite but is not in this installed APK. A current-source APK was rebuilt on 2026-11-17: `KreodaQuest.apk` 44,400,813 B, SHA256 `ce1c9356…`, Unity `Succeeded` 0 errors/35 warnings, source manifest unchanged, at `.artifacts/quest-apk-20261117-hardening`; not installed (no ADB device). |
+| Installed runtime smoke | PASS — packaged `Kreoda.exe` + kernel `C5764C5F…`; hidden box 60000 mm³ at revision 1; ASAR contains the pairing consent and discard guard; `THIRD-PARTY-NOTICES.md` (1742 B) shipped in `resources/`; re-run after deploying the `8f3d780` payload |
+| Installed Desktop payload | Exact `8f3d780` bytes deployed from the validated Setup `6F1D2672…` nupkg: `app.asar` `8A140050…` (264,216,916 B), `kreoda-core.exe` `C5764C5F…` (2,811,904 B), `LICENSES.chromium.html` `7B328B8C…` (20,472,830 B); rollback-15 under `.artifacts/desktop-deploy-20261127-release` holds `09DAF8F4…` / `660AD848…`; the 46 runtime DLL names are unchanged and `msvcp140_2.dll` is present |
+| Quest Unity EditMode suite | **339/339 passed**, 0 failed, 0 skipped (`Unity -batchmode -nographics -runTests -testPlatform EditMode` with the current managed plugins and `node` on PATH) |
+| Quest ARM64 APK + install | Installed `KreodaQuest.apk` 44,408,661 B, SHA256 `6C9B24988D9212F014E18D3ADEF37274A732C2FB0CD4EED7A2F3B2FCE908FE43` (consent + mesh backpressure, versionCode 1, `arm64-v8a`, same v2 signer) with authorized USB `adb install -r --no-streaming`; readback `base.apk` has the same SHA, `firstInstallTime` 2026-10-10 retained, `lastUpdateTime` 2026-11-27 13:32:29; device remained Asleep/off-head with no app PID. |
 | Quest 3 live session | `KREODA_DISCOVERY peers=1` → `KREODA_CONNECTED`; Desktop box `box-qa-1794525479622` (revision 1) delivered as `KREODA_MESH_APPLIED revision=1` and `KREODA_MODEL objects=1 triangles=12`; TCP `192.168.1.11:44414 → 192.168.1.7:63803` established. Evidence: [`superpowers/evidence/2026-11-13-quest-device`](superpowers/evidence/2026-11-13-quest-device/README.md) |
 | Quest 3 on-device performance (heavy meshes) | r=600 mm → 120,582-triangle LOD: **71.73 FPS mean** (min 60, 1 sample <72), tears 0; r=1100 mm → 221,602 triangles: **71.21 FPS mean** (min 57, 2 samples <72), tears 0; app CPU ≤ 2.90 ms, GPU ≤ 0.49 %. Short windows with the headset off-head (proximity keep-alive), a bounded datapoint rather than full roadmap perf acceptance |
 
@@ -53,12 +53,26 @@ inputs against the build tree used for the suite).
   atomic replacement; `.icad` manifest/xbf reads and writes are bounded; OCAF duplicate labels and transaction
   expiry are enforced; Open refuses to replace content without a usable OCAF backup; B-Rep metrics failures
   are reported instead of escaping the command boundary.
-- **Residual dependency risk.** `pnpm audit --prod` reports GHSA-mrhx-c7xc-m3w5 in `zod@3.25.76`
-  (memory exhaustion while validating oversized constrained collections; patched in 4.6.6). The upgrade
-  requires replacing `zod-to-json-schema` and is deferred; external inputs are bounded before validation
+- **Dependency risk resolved.** GHSA-mrhx-c7xc-m3w5 (memory exhaustion while validating oversized
+  constrained collections) affected `zod@3.25.76`; Zod 4.6.7 replaced it across Desktop, protocol and
+  command-schema, and `pnpm audit --prod` is clean. External inputs stay bounded before validation
   (262 KiB MCP parameters, session frame caps, trusted renderer/native sources).
 - **Known functional limit.** `CreateHolePattern` accepts 1–4 per-point `featureIds` but commits one
   cumulative `HolePattern` record under the first id; the remaining ids are correlation-only.
+
+## Release validation (2026-11-27)
+
+- **Dependencies and notices.** Zod 4.6.7 is used across Desktop, protocol and command-schema;
+  `pnpm audit --prod` reports 0 advisories across 68 production dependencies. Chromium notices are
+  verified in both the Windows ZIP and the installed Squirrel payload; the split MSVC STL
+  `msvcp140_2.dll` ships beside the OCCT runtime.
+- **Runtime.** Native mesh-cache reuse, coarse preview remeshing, Desktop open-framing, and the Quest
+  first-use consent/mesh-backpressure/pointer/section changes are integrated. The consent APK
+  `6C9B2498…` is installed and read back exactly; the device is asleep/off-head. The portable Windows
+  runtime carries the exact `8f3d780` bytes (ASAR `8A140050…`, core `C5764C5F…`) extracted from the
+  validated Setup, and the hidden installed smoke passes with a 60000 mm³ box.
+- **Suites.** Desktop 656/656, managed .NET 479/479, native CTest 449/449, Unity EditMode 339/339;
+  the full hidden E2E and the crash gate are re-run for this source before release.
 
 ## Phase 12 — Quest spatial client foundation
 
@@ -215,10 +229,9 @@ A live Hermes agent proposal accepted on the physical headset remains open.
      ("PC CONNESSO A PC-MATTEO") and Desktop held an established TCP session from 192.168.1.11.
      Screenshots and logcat are in `.artifacts/quest-live-20261116`. APK arm64-20261116-4
      (SHA256 `20DA5CEAFDFBECEFC33EE59425A2B29C8509A1C5A3397A0C3A487E48DF046486`) was then installed
-     and the Home belt reads MODELLA/VISTA/MISURA on device. A current-source APK
-     (`.artifacts/quest-apk-20261117-hardening/KreodaQuest.apk`, SHA256 `ce1c9356…`, 44,400,813 B)
-     includes the latest `QuestConnection`/`QuestVoice` hardening and is ready to install when a
-     device is attached. Hands/pointer and the remaining interactions above still require the headset worn.
+     and the Home belt reads MODELLA/VISTA/MISURA on device. The current consent/mesh-backpressure APK
+     (`6C9B24988D9212F014E18D3ADEF37274A732C2FB0CD4EED7A2F3B2FCE908FE43`, 44,408,661 B) is installed with the exact digest read back; hands/pointer and the remaining
+     interactions above still require the headset worn.
 2. Live Hermes: one real remote-agent run of the seven frozen fixtures with ≥6/7 success and recorded
    commands/repairs/timing (the deterministic native baseline is not a substitute).
    - 2026-11-16 live check: the bridge/MCP and remote `kreoda-agent` are reachable; a real `/voice/turn`
@@ -234,7 +247,8 @@ A live Hermes agent proposal accepted on the physical headset remains open.
 5. Any remaining visual sign-off of Phase 15/16 flows on the headset.
 6. Trusted Authenticode code-signing certificate and signed installer/notarization. Only self-signed
    development certificates are present; Squirrel/ZIP outputs are unsigned.
-7. External security/dependency review. `pnpm audit --prod` retains one high advisory in `zod@3.25.76`
-   (GHSA-mrhx-c7xc-m3w5); the 4.6.6 upgrade needs a `zod-to-json-schema` replacement and is deferred.
+7. External security review. The earlier `zod@3.25.76` advisory is resolved: Zod 4.6.7 is in use and
+   `pnpm audit --prod` reports 0 advisories across 68 dependencies; an independent third-party review is
+   still outstanding.
 
 Nothing above is claimed as passed by this report.
