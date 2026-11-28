@@ -37,6 +37,37 @@ describe("Quest pairing consent", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("aborts a canceled native prompt and denies a late approval", async () => {
+    const window = { isDestroyed: () => false } as BrowserWindow;
+    let options: MessageBoxOptions | undefined;
+    let resolveDialog!: (value: { response: number }) => void;
+    const showMessageBox = vi.fn((_window: BrowserWindow, value: MessageBoxOptions) => {
+      options = value;
+      return new Promise<{ response: number }>(resolve => { resolveDialog = resolve; });
+    });
+    const authorizePair = createSessionConsentHandler(() => window, showMessageBox);
+    const request = new AbortController();
+    const pending = authorizePair("Quest", request.signal);
+
+    request.abort();
+    resolveDialog({ response: 1 });
+    const approved = await pending;
+
+    expect(options?.signal?.aborted).toBe(true);
+    expect(approved).toBe(false);
+  });
+
+  it("does not open a native prompt for an already canceled request", async () => {
+    const window = { isDestroyed: () => false } as BrowserWindow;
+    const showMessageBox = vi.fn(async () => ({ response: 1 }));
+    const authorizePair = createSessionConsentHandler(() => window, showMessageBox);
+    const request = new AbortController();
+    request.abort();
+
+    await expect(authorizePair("Quest", request.signal)).resolves.toBe(false);
+    expect(showMessageBox).not.toHaveBeenCalled();
+  });
+
   it.each([[1, true], [0, false]])("returns fast response %i and clears timeout", async (response, expected) => {
     vi.useFakeTimers();
     const window = { isDestroyed: () => false } as BrowserWindow;

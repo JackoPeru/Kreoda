@@ -7,6 +7,7 @@ import { sessionInterfaces } from "./session-listener";
 
 export const DISCOVERY_PORT = 9843;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
+type AuthorizePair = (name: string, signal: AbortSignal) => Promise<boolean>;
 export function privatePeer(address: string, loopback = false): boolean {
   address = address.replace(/^::ffff:/, "");
   if (isIP(address) !== 4) return false;
@@ -25,7 +26,7 @@ export class AutomaticSessionHost {
     private readonly relay: Pick<SessionRelay, "enableListener" | "disableListener" | "connectionStatus">,
     private readonly name: string, private readonly loopbackTest = false,
     private readonly hooks?: { addresses?: () => string[]; discovery?: (host: string, port: number) => Pick<SessionDiscovery, "start" | "stop">;
-      authorizePair?: (name: string) => Promise<boolean> }) {}
+      authorizePair?: AuthorizePair }) {}
   async start(): Promise<void> {
     this.enabled = true;
     await this.refresh();
@@ -71,18 +72,19 @@ export class SessionDiscovery {
   private udp: Socket | null = null;
   private http: Server | null = null;
   private readonly rates = new Map<string, { since: number; count: number }>();
-  private consentPending = false;
+  private consentPending: AbortController | null = null;
   port = 0;
   bootstrapPort = 0;
   constructor(private readonly devices: SessionDevices, private readonly name: string,
     private readonly options: { host: string; sessionPort: number; discoveryPort?: number; allowLoopback?: boolean;
-      authorizePair?: (name: string) => Promise<boolean>; isKnownPair?: (installationId: string) => boolean }) {}
+      authorizePair?: AuthorizePair; isKnownPair?: (installationId: string) => boolean }) {}
 
   async start(): Promise<void> {
     if (this.udp || this.http) throw new Error("discovery already started");
     if (!privatePeer(this.options.host, this.options.allowLoopback)) throw new Error("private interface required");
     const http = this.http = createServer(async (request, response) => {
       const send = (status: number, value: object): void => {
+        if (response.destroyed) return;
         response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
         response.end(JSON.stringify(value));
       };
@@ -118,10 +120,17 @@ export class SessionDiscovery {
         if (!this.options.isKnownPair?.(body.installationId)) {
           // One modal at a time: a LAN peer cannot stack consent dialogs.
           if (this.consentPending) { send(429, { error: "PAIRING_BUSY" });return; }
-          this.consentPending = true;
+          if (response.destroyed || request.socket.destroyed || this.http !== http) return;
+          const consent = this.consentPending = new AbortController();
+          const cancelConsent = () => consent.abort();
+          response.once("close", cancelConsent);
           let approved = false;
-          try { approved = (await this.options.authorizePair?.(body.name)) === true; }
-          finally { this.consentPending = false; }
+          try { approved = (await this.options.authorizePair?.(body.name, consent.signal)) === true; }
+          finally {
+            response.off("close", cancelConsent);
+            this.consentPending = null;
+          }
+          if (consent.signal.aborted || response.destroyed || request.socket.destroyed) return;
           if (!approved) { send(403, { error: "PAIRING_DENIED" });return; }
         }
         const paired = await this.devices.pairAutomatic(body.installationId, body.credential, body.name);
@@ -170,6 +179,7 @@ export class SessionDiscovery {
     return ++rate.count <= 60;
   }
   async stop(): Promise<void> {
+    this.consentPending?.abort();
     const udp = this.udp;this.udp = null;
     const http = this.http;this.http = null;
     this.port = this.bootstrapPort = 0;

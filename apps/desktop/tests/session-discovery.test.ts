@@ -148,6 +148,100 @@ describe("automatic local pairing", () => {
     }
   }, 30000);
 
+  it("does not persist a disconnected first pairing after late approval and keeps consent busy until it settles", async () => {
+    const root = await mkdtemp(join(tmpdir(), "kreoda-auto-cancel-"));
+    const devices = new SessionDevices(root);
+    let service: SessionDiscovery | undefined;
+    let release!: (approved: boolean) => void;
+    let begun!: () => void;
+    const gate = new Promise<boolean>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { begun = resolve; });
+    const installationId = randomUUID();
+    const credential = randomBytes(32).toString("base64url");
+    let approvals = 0;
+    let promptSignal: AbortSignal | undefined;
+    try {
+      await devices.load();
+      const pairAutomatic = vi.spyOn(devices, "pairAutomatic");
+      service = new SessionDiscovery(devices, "Studio", { host: "127.0.0.1", sessionPort: 9876, discoveryPort: 0, allowLoopback: true,
+        authorizePair: async (_name, signal) => {
+          approvals++;
+          if (approvals > 1) return true;
+          promptSignal = signal;
+          begun();
+          return gate;
+        }, isKnownPair: id => devices.hasAutomatic(id) });
+      await service.start();
+      const url = `http://127.0.0.1:${service.bootstrapPort}/pair`;
+      const body = JSON.stringify({ version: 1, pcId: devices.pcId, installationId, credential, name: "Quest" });
+      const canceled = new AbortController();
+      const first = fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: canceled.signal });
+      await started;
+      canceled.abort();
+      await expect(first).rejects.toMatchObject({ name: "AbortError" });
+      await vi.waitFor(() => expect(promptSignal?.aborted).toBe(true));
+
+      const busy = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+      expect(busy.status).toBe(429);
+      release(true);
+      await new Promise<void>(resolve => setImmediate(resolve));
+
+      expect(pairAutomatic).not.toHaveBeenCalled();
+      expect(devices.hasAutomatic(installationId)).toBe(false);
+      expect(devices.list()).toHaveLength(0);
+
+      const next = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+      expect(next.status).toBe(200);
+      expect(approvals).toBe(2);
+      expect(devices.list()).toHaveLength(1);
+    } finally {
+      release?.(false);
+      await service?.stop();
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30000);
+
+  it("cancels pending consent when the discovery listener stops", async () => {
+    const root = await mkdtemp(join(tmpdir(), "kreoda-auto-stop-"));
+    const devices = new SessionDevices(root);
+    let service: SessionDiscovery | undefined;
+    let release!: (approved: boolean) => void;
+    let begun!: () => void;
+    const gate = new Promise<boolean>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { begun = resolve; });
+    const installationId = randomUUID();
+    let promptSignal: AbortSignal | undefined;
+    try {
+      await devices.load();
+      const pairAutomatic = vi.spyOn(devices, "pairAutomatic");
+      service = new SessionDiscovery(devices, "Studio", { host: "127.0.0.1", sessionPort: 9876, discoveryPort: 0, allowLoopback: true,
+        authorizePair: async (_name, signal) => {
+          promptSignal = signal;
+          begun();
+          return gate;
+        }, isKnownPair: () => false });
+      await service.start();
+      const first = expect(fetch(`http://127.0.0.1:${service.bootstrapPort}/pair`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ version: 1, pcId: devices.pcId, installationId,
+          credential: randomBytes(32).toString("base64url"), name: "Quest" }),
+      })).rejects.toBeDefined();
+      await started;
+      await service.stop();
+      await first;
+      release(true);
+      await new Promise<void>(resolve => setImmediate(resolve));
+
+      expect(promptSignal?.aborted).toBe(true);
+      expect(pairAutomatic).not.toHaveBeenCalled();
+      expect(devices.hasAutomatic(installationId)).toBe(false);
+    } finally {
+      release?.(false);
+      await service?.stop();
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 30000);
+
   it("rejects browser origins, oversized bodies and mismatched PC identity", async () => {
     const root = await mkdtemp(join(tmpdir(), "kreoda-auto-pair-"));
     const devices = new SessionDevices(root);
