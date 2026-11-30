@@ -19,6 +19,7 @@ export type ViewportEvents = {
 };
 
 interface BodyEntry {
+  coreMesh: CoreMeshData;
   mesh: THREE.Mesh;
   faces: { persistentFaceId: string; triangleStart: number; triangleCount: number }[];
   edgeLines: THREE.LineSegments | null;
@@ -34,6 +35,9 @@ export class CadViewport {
   private needsRender = true;
   private raf = 0;
   private disposed = false;
+  private renderedFrames = 0;
+  private renderCpuTotalMs = 0;
+  private renderCpuMaxMs = 0;
   private bodies = new Map<string, BodyEntry>();
   private hoveredId: string | null = null;
   private selectedIds = new Set<string>();
@@ -52,6 +56,15 @@ export class CadViewport {
     resolve: (pts: [number, number][] | null) => void;
   } | null = null;
   private refMeasureTimer: ReturnType<typeof setTimeout> | null = null;
+  private onCanvasPointerMove = (event: PointerEvent): void => {
+    if (!this.controls.isNavigating()) this.pick(event, false);
+  };
+  private onCanvasClick = (event: MouseEvent): void => {
+    if (event.button !== 0 || this.controls.consumeClick()) return;
+    // Calibration capture runs before normal picking (§29 Stage A).
+    if (this.refMeasure && this.captureMeasureClick(event)) return;
+    this.pick(event, true);
+  };
 
   constructor(
     private container: HTMLElement,
@@ -70,7 +83,11 @@ export class CadViewport {
       0.5,
       20000,
     );
-    this.controls = new CameraController(this.camera, this.renderer.domElement);
+    this.controls = new CameraController(this.camera, this.renderer.domElement, {
+      onChange: () => this.requestRender(),
+      onFrameAll: () => this.frameAll(),
+      onFrameSelection: () => this.frameSelection(),
+    });
 
     const hemi = new THREE.HemisphereLight(0xffffff, 0x1a2230, 0.9);
     const key = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -85,14 +102,8 @@ export class CadViewport {
     // kreoda-core tessellation via syncMeshes() (§9, §67) — the viewport never
     // builds CAD geometry itself (grid/lights are display helpers only).
 
-    this.renderer.domElement.addEventListener("pointermove", (e) =>
-      this.pick(e, false),
-    );
-    this.renderer.domElement.addEventListener("click", (e) => {
-      // Calibration capture runs before normal picking (§29 Stage A).
-      if (this.refMeasure && this.captureMeasureClick(e)) return;
-      this.pick(e, true);
-    });
+    this.renderer.domElement.addEventListener("pointermove", this.onCanvasPointerMove);
+    this.renderer.domElement.addEventListener("click", this.onCanvasClick);
     window.addEventListener("resize", this.onResize);
     this.loop();
   }
@@ -113,6 +124,73 @@ export class CadViewport {
 
   setPickMode(mode: PickMode): void {
     this.pickMode = mode;
+  }
+
+  /** Fit all actual mesh bounds; empty document keeps the useful origin view. */
+  frameAll(): void {
+    const bounds = new THREE.Box3().makeEmpty();
+    for (const entry of this.bodies.values()) {
+      const geometry = entry.mesh.geometry;
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      if (geometry.boundingBox) bounds.union(geometry.boundingBox);
+    }
+    if (bounds.isEmpty()) {
+      this.controls.frameAll();
+      return;
+    }
+    const center = bounds.getCenter(new THREE.Vector3());
+    const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+    const vertical = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    const horizontal = Math.atan(Math.tan(vertical) * Math.max(1e-3, this.camera.aspect));
+    const halfFov = Math.min(vertical, horizontal);
+    const distance = Math.max(60, sphere.radius / Math.sin(halfFov) * 1.15);
+    this.controls.frameAll(distance, center);
+  }
+
+  /** Fit selected body, persistent face triangles, and/or edge polylines. */
+  frameSelection(): void {
+    const bounds = new THREE.Box3().makeEmpty();
+    for (const id of this.selectedIds) {
+      const cut = id.indexOf(":");
+      const featureId = cut < 0 ? id : id.slice(0, cut);
+      const entry = this.bodies.get(featureId);
+      if (!entry) continue;
+      if (cut < 0) {
+        const geometry = entry.mesh.geometry;
+        if (!geometry.boundingBox) geometry.computeBoundingBox();
+        if (geometry.boundingBox) bounds.union(geometry.boundingBox);
+        continue;
+      }
+      const face = entry.faces.find((item) =>
+        item.persistentFaceId === id || item.persistentFaceId === id.slice(cut + 1),
+      );
+      if (face) {
+        const position = entry.mesh.geometry.getAttribute("position");
+        const index = entry.mesh.geometry.getIndex();
+        if (!position) continue;
+        for (let triangle = face.triangleStart; triangle < face.triangleStart + face.triangleCount; triangle++) {
+          for (let vertex = 0; vertex < 3; vertex++) {
+            const vertexIndex = index ? index.getX(triangle * 3 + vertex) : triangle * 3 + vertex;
+            bounds.expandByPoint(new THREE.Vector3().fromBufferAttribute(position, vertexIndex));
+          }
+        }
+        continue;
+      }
+      const positions = entry.edgeLines?.geometry.getAttribute("position");
+      if (!positions) continue;
+      for (let segment = 0; segment < entry.segToEdge.length; segment++) {
+        if (entry.segToEdge[segment] !== id) continue;
+        bounds.expandByPoint(new THREE.Vector3().fromBufferAttribute(positions, segment * 2));
+        bounds.expandByPoint(new THREE.Vector3().fromBufferAttribute(positions, segment * 2 + 1));
+      }
+    }
+    if (bounds.isEmpty()) {
+      this.frameAll();
+      return;
+    }
+    const center = bounds.getCenter(new THREE.Vector3());
+    const radius = bounds.getBoundingSphere(new THREE.Sphere()).radius;
+    this.controls.frameSelection(center, radius);
   }
 
   /**
@@ -399,6 +477,10 @@ export class CadViewport {
     this.controls.inputEnabled = on;
   }
 
+  cancelCameraGesture(): void {
+    this.controls.cancelGesture();
+  }
+
   /** Named view preset from the view cube (§23). */
   setView(name: "top" | "front" | "right" | "iso" | "bottom" | "back" | "left"): void {
     this.controls.setView(name);
@@ -590,6 +672,8 @@ export class CadViewport {
   }
 
   upsertBodyMesh(persistentId: string, data: CoreMeshData): void {
+    const existing = this.bodies.get(persistentId);
+    if (existing?.coreMesh === data) return;
     const geometry = this.geometryFromCore(data);
     // One group per persistent face → per-face highlight via material index.
     geometry.clearGroups();
@@ -597,17 +681,18 @@ export class CadViewport {
       geometry.addGroup(f.triangleStart * 3, f.triangleCount * 3, 0);
     }
     geometry.boundsTree = new MeshBVH(geometry);
-    const existing = this.bodies.get(persistentId);
     if (existing) {
       existing.mesh.geometry.dispose();
       existing.mesh.geometry = geometry;
       existing.faces = data.faces;
+      existing.coreMesh = data;
       this.refreshEdgeOverlay(persistentId, existing, data);
     } else {
       const materials = this.makeBodyMaterials();
       const mesh = new THREE.Mesh(geometry, materials);
       mesh.userData.persistentId = persistentId;
       const entry: BodyEntry = {
+        coreMesh: data,
         mesh,
         faces: data.faces,
         edgeLines: null,
@@ -725,10 +810,30 @@ export class CadViewport {
     this.needsRender = true;
   }
 
+  /** Renderer submissions and object counts; CPU time excludes GPU completion. */
+  meshIdentity(featureId: string): { geometryId: string; revision: number } | null {
+    const body = this.bodies.get(featureId);
+    return body ? { geometryId: body.mesh.geometry.uuid, revision: body.coreMesh.revision } : null;
+  }
+
+  renderStats() {
+    return {
+      renderedFrames: this.renderedFrames,
+      renderCpuTotalMs: this.renderCpuTotalMs,
+      renderCpuMaxMs: this.renderCpuMaxMs,
+      triangles: this.renderer.info.render.triangles,
+      geometries: this.renderer.info.memory.geometries,
+      textures: this.renderer.info.memory.textures,
+    };
+  }
+
   dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     window.removeEventListener("resize", this.onResize);
+    this.renderer.domElement.removeEventListener("pointermove", this.onCanvasPointerMove);
+    this.renderer.domElement.removeEventListener("click", this.onCanvasClick);
+    this.controls.dispose();
     if (this.refMeasureTimer) {
       clearTimeout(this.refMeasureTimer);
       this.refMeasureTimer = null;
@@ -739,6 +844,7 @@ export class CadViewport {
     }
     for (const id of [...this.bodies.keys()]) this.removeBodyMesh(id);
     this.showPreviewMesh(null);
+    this.syncReferencePlanes([]);
     if (this.edgeSelectedLines) {
       this.scene.remove(this.edgeSelectedLines);
       this.edgeSelectedLines.geometry.dispose();
@@ -840,6 +946,11 @@ export class CadViewport {
     this.raf = requestAnimationFrame(this.loop);
     if (!this.needsRender) return;
     this.needsRender = false;
+    const started = performance.now();
     this.renderer.render(this.scene, this.camera);
+    const elapsed = performance.now() - started;
+    ++this.renderedFrames;
+    this.renderCpuTotalMs += elapsed;
+    this.renderCpuMaxMs = Math.max(this.renderCpuMaxMs, elapsed);
   };
 }

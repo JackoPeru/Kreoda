@@ -142,10 +142,10 @@ async function dispatchCommand(
       return { kind: "created", feature: created };
     }
     case "CreateSketch": {
-      const { planeKind } = p as { planeKind: "XY" | "XZ" | "YZ" };
+      const { planeKind, model } = p as { planeKind: "XY" | "XZ" | "YZ"; model?: SketchModel };
       const { featureId, revision } = await coreClient.createSketch({
         planeKind: planeKind ?? "XY",
-        model: emptySketchModel(),
+        model: model ?? emptySketchModel(),
       });
       const full = await coreClient.requestSketch(featureId);
       useDocumentUiStore.getState().upsertSketch({
@@ -170,6 +170,23 @@ async function dispatchCommand(
       await pullAndAppend(created);
       return { kind: "created", feature: created };
     }
+    case "CreateRevolve": {
+      const created = await coreClient.createRevolve(p as { sketchId: string; angleDeg: number });
+      await pullAndAppend(created);
+      return { kind: "created", feature: created };
+    }
+    case "UpdateSketch": {
+      const { featureId, model } = p as { featureId: string; model: SketchModel };
+      await coreClient.updateSketch({ featureId, model });
+      const snapshot = await coreClient.requestSnapshot();
+      await syncFromCoreList(snapshot.features, snapshot.revision, snapshot.sketches);
+      return { kind: "list", features: snapshot.features, revision: snapshot.revision };
+    }
+    case "DeleteFeature": {
+      const result = await coreClient.deleteFeature(p["featureId"] as string);
+      await syncFromCoreList(result.features, result.revision, result.sketches);
+      return { kind: "list", features: result.features, revision: result.revision };
+    }
     case "CreateBoolean": {
       const created = await coreClient.createBoolean(
         p as { op: "fuse" | "cut" | "common"; targetId: string; toolId: string },
@@ -180,6 +197,7 @@ async function dispatchCommand(
     case "CreateHole": {
       const created = await coreClient.createHole(
         p as {
+          insertBeforeId?: string;
           targetId: string;
           faceRole: string;
           xMm: number;
@@ -189,7 +207,8 @@ async function dispatchCommand(
           depthMm: number;
         },
       );
-      await pullAndAppend(created);
+      if (created.features) await syncFromCoreList(created.features, created.revision, created.sketches);
+      else await pullAndAppend(created);
       return { kind: "created", feature: created };
     }
     case "CreateHolePattern": {
@@ -278,7 +297,6 @@ async function dispatchCommand(
       // sync every summary from the full list, pull meshes for all that moved.
       const list = (updated as { features?: FeatureSummary[] }).features;
       if (list && list.length > 0) {
-        const { syncFromCoreList } = await import("../model/sync");
         const sketches =
           (updated as { sketches?: import("../ipc/coreClient").SketchSummary[] }).sketches ?? [];
         await syncFromCoreList(list, updated.revision, sketches);
