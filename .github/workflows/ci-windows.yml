@@ -217,6 +217,9 @@ jobs:
           }
 
           $setup = $setupFiles[0]
+          $setupLength = $setup.Length
+          $setupSha256 = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash
+          $setupAuthenticodeStatus = (Get-AuthenticodeSignature -LiteralPath $setup.FullName).Status.ToString()
           $installer = Start-Process -FilePath $setup.FullName -WorkingDirectory $setup.DirectoryName -ArgumentList '--silent' -WindowStyle Hidden -PassThru
           if (-not $installer.WaitForExit(300000)) {
             Stop-Process -Id $installer.Id -Force -ErrorAction SilentlyContinue
@@ -295,16 +298,41 @@ jobs:
             throw "Installed kreoda-core --self-test exited with code $selfTestExitCode."
           }
 
+          $setupSha256AfterTest = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash
+          if (-not $setupSha256.Equals($setupSha256AfterTest, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "Squirrel Setup.exe SHA256 changed during install test ($setupSha256 != $setupSha256AfterTest)."
+          }
+          $manifestPath = Join-Path $workspace "artifacts/native-runtime-manifest.json"
           ./scripts/write-native-runtime-manifest.ps1 -ReleaseDirectory $releaseDir `
-            -OutputFile "$workspace/artifacts/native-runtime-manifest.json" `
+            -OutputFile $manifestPath `
             -SourceCommit $env:GITHUB_SHA -CompilerVersion $env:VCToolsVersion
+          if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+            throw "Native runtime manifest was not produced: $manifestPath"
+          }
+
+          $installerVerificationPath = Join-Path $workspace "artifacts/windows-installer-verification.json"
+          $installerVerification = [ordered]@{
+            sourceGitHubSha = $env:GITHUB_SHA
+            setupFileName = $setup.Name
+            byteLength = $setupLength
+            sha256 = $setupSha256.ToLowerInvariant()
+            authenticodeStatus = $setupAuthenticodeStatus
+          }
+          [IO.File]::WriteAllText($installerVerificationPath,
+            ($installerVerification | ConvertTo-Json -Depth 2) + [Environment]::NewLine,
+            [Text.UTF8Encoding]::new($false))
+          if (-not (Test-Path -LiteralPath $installerVerificationPath -PathType Leaf)) {
+            throw "Windows installer verification was not produced: $installerVerificationPath"
+          }
 
       - name: Retain native runtime provenance
         if: always() && steps.installed-payload.conclusion == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: native-runtime-provenance
-          path: artifacts/native-runtime-manifest.json
+          path: |
+            artifacts/native-runtime-manifest.json
+            artifacts/windows-installer-verification.json
           if-no-files-found: error
 
       - name: Full regression (test:all)
