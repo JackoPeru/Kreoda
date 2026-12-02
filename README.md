@@ -61,6 +61,31 @@ pnpm --filter @kreoda/desktop make
 followed by a fresh `pnpm install`. Dev, unit tests and Playwright E2E all
 run on the default isolated layout.
 
+### Windows Authenticode signing (opt-in)
+
+Install the release certificate, with its private key, in the current user's
+`Cert:\CurrentUser\My` store. Then set its 40-character hexadecimal thumbprint
+and run Forge from PowerShell:
+
+```powershell
+$env:KREODA_WINDOWS_SIGNING_THUMBPRINT = "0123456789ABCDEF0123456789ABCDEF01234567"
+pnpm --filter @kreoda/desktop package
+# or, to also produce the Squirrel installer and ZIP:
+pnpm --filter @kreoda/desktop make
+Remove-Item Env:KREODA_WINDOWS_SIGNING_THUMBPRINT
+```
+
+The value must contain exactly 40 hex characters, with no surrounding spaces;
+an empty value fails. Without this variable, development and CI packaging keep
+their existing unsigned behavior. `package` signs and verifies packaged
+executables. `make` also verifies the Squirrel `Setup.exe` and the signed
+`Kreoda.exe` inside ZIP/NuGet archives. Signing uses SHA-256 with the default
+RFC 3161 timestamp endpoint; Forge fails if the selected signer, signature, or
+timestamp is missing or invalid. No PFX or password is required. The opt-in
+path rejects legacy `WINDOWS_CERTIFICATE_FILE` or
+`WINDOWS_CERTIFICATE_PASSWORD` variables so the thumbprint remains the only
+certificate identity input.
+
 ## Architecture rules (from spec, non-negotiable)
 
 1. Canonical model is **B-Rep (OCCT)**, never triangles (§0.1).
