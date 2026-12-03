@@ -918,6 +918,11 @@ namespace Kreoda.QuestRuntime
             else { title = "SPAZIO / KREODA"; subtitle = "Strumenti contestuali intorno al modello."; }
             if (_sectionTitle.text != title) _sectionTitle.text = title;
             if (_sectionSubtitle.text != subtitle) _sectionSubtitle.text = subtitle;
+            var showSectionHeader = selected != _homePage;
+            if (_sectionTitle.gameObject.activeSelf != showSectionHeader)
+                _sectionTitle.gameObject.SetActive(showSectionHeader);
+            if (_sectionSubtitle.gameObject.activeSelf != showSectionHeader)
+                _sectionSubtitle.gameObject.SetActive(showSectionHeader);
             if (_shellHint != null) _shellHint.gameObject.SetActive(selected != _homePage);
             var labelX = selected == _homePage ? -.280f : -.190f;
             if (_sectionTitle != null)

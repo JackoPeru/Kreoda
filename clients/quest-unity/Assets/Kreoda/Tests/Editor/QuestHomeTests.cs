@@ -105,23 +105,56 @@ namespace Kreoda.QuestRuntime.Tests
 
         
         [Test]
-        public void SpatialHomeUsesThreeWorldLockedCardsAndOneBelt()
+        public void SpatialHomeMatchesDesktopHierarchyAndDiscoversRealActions()
         {
             var page = (Transform)Field("_homePage");
-            foreach (var card in new[] { "ENTRA NELLO SPAZIO card", "CONNETTI PC card", "HERMES card" })
-                Assert.That(page.Find(card), Is.Not.Null, card);
+            var projects = page.Find("Recent projects group");
+            var brand = page.Find("Workspace brand group");
+            var quickStart = page.Find("Quick start group");
+            Assert.That(projects, Is.Not.Null);
+            Assert.That(brand, Is.Not.Null);
+            Assert.That(quickStart, Is.Not.Null);
+            Assert.That(projects.localPosition.x, Is.LessThan(brand.localPosition.x));
+            Assert.That(brand.localPosition.x, Is.LessThan(quickStart.localPosition.x));
+            foreach (var expected in new[] { "PROGETTI RECENTI", "KREODA", "Progetta · Visualizza · Realizza",
+                "APRI WORKSPACE", "INIZIA DA QUI", "CONNETTI PC", "HERMES" })
+                Assert.That(page.GetComponentsInChildren<TextMesh>(true).Select(label => label.text), Does.Contain(expected), expected);
             foreach (var id in new[] { "home:design", "home:pc", "home:ai", "home:project:select",
                 "home:project:open", "home:model", "home:view", "home:measure" })
                 Assert.That(ActionButton(page, id), Is.Not.Null, id);
+            foreach (var id in new[] { "home:project:select", "home:project:open" })
+                Assert.That(ActionButton(page, id).transform.IsChildOf(projects), Is.True, id + " belongs to projects");
+            Assert.That(ActionButton(page, "home:design").transform.IsChildOf(brand), Is.True);
+            foreach (var id in new[] { "home:pc", "home:ai" })
+                Assert.That(ActionButton(page, id).transform.IsChildOf(quickStart), Is.True, id + " belongs to quick start");
+            Assert.That(ButtonText(ActionButton(page, "home:design")), Is.EqualTo("APRI WORKSPACE"));
+            Assert.That(ButtonText(ActionButton(page, "home:pc")), Is.EqualTo("CONNETTI PC"));
+            Assert.That(ButtonText(ActionButton(page, "home:ai")), Is.EqualTo("HERMES"));
             var belt = page.Find("Spatial context belt");
             Assert.That(belt, Is.Not.Null);
             Assert.That(belt.GetComponentsInChildren<QuestButton>(true).Length, Is.EqualTo(3));
-            var left = page.Find("ENTRA NELLO SPAZIO card");
             var rail = (Transform)Field("_toolRail");
-            Assert.That(left, Is.Not.Null);
             Assert.That(rail.gameObject.activeSelf, Is.False,
                 "the Home mockup has no tool rail; it appears on the workspace pages");
             Assert.That(page.Find("Spatial context belt"), Is.Not.Null);
+        }
+
+        [Test]
+        public void HomeHidesDuplicateSectionHeaderButRestoresItOnOtherPages()
+        {
+            var title = (TextMesh)Field("_sectionTitle");
+            var subtitle = (TextMesh)Field("_sectionSubtitle");
+            Assert.That(title.gameObject.activeSelf, Is.False);
+            Assert.That(subtitle.gameObject.activeSelf, Is.False);
+            Assert.That(((TextMesh)Field("_chipStatus")).gameObject.activeSelf, Is.True,
+                "the live PC status chip remains visible on Home");
+
+            typeof(QuestControls).GetMethod("Page", Private).Invoke(_controls, new object[] { Field("_viewPage") });
+            Assert.That(title.gameObject.activeSelf, Is.True);
+            Assert.That(subtitle.gameObject.activeSelf, Is.True);
+            typeof(QuestControls).GetMethod("Page", Private).Invoke(_controls, new object[] { Field("_homePage") });
+            Assert.That(title.gameObject.activeSelf, Is.False);
+            Assert.That(subtitle.gameObject.activeSelf, Is.False);
         }
 
         [Test]
@@ -287,8 +320,9 @@ namespace Kreoda.QuestRuntime.Tests
             if (home == null) return;
             Assert.That(home.gameObject.activeSelf, Is.True, "Home must be the first visible page");
             var labels = home.GetComponentsInChildren<TextMesh>(true).Select(label => label.text).ToArray();
-            foreach (var expected in new[] { "ENTRA NELLO SPAZIO", "CONNETTI PC", "HERMES",
-                "NESSUN PROGETTO CARICATO", "MODELLA", "VISTA", "MISURA", "PC non connesso" })
+            foreach (var expected in new[] { "PROGETTI RECENTI", "NESSUN PROGETTO CARICATO", "KREODA",
+                "Progetta · Visualizza · Realizza", "APRI WORKSPACE", "INIZIA DA QUI", "CONNETTI PC", "HERMES",
+                "MODELLA", "VISTA", "MISURA", "PC non connesso" })
                 Assert.That(labels, Does.Contain(expected), "missing spatial Home label: " + expected);
             Assert.That(labels.Any(label => label.Contains("Cucina_Villa_Costa") || label.Contains("Scale_Moderne")), Is.False,
                 "Desktop demo filenames must not appear as Quest user projects");
@@ -427,6 +461,9 @@ namespace Kreoda.QuestRuntime.Tests
 
         static QuestButton ActionButton(Transform page, string id) =>
             page.GetComponentsInChildren<QuestButton>(true).First(button => button.ActionId == id);
+
+        static string ButtonText(QuestButton button) =>
+            button.transform.parent.GetComponentInChildren<TextMesh>(true).text;
 
         void ReturnHome() => _controls.transform.Find("Compact panel (0.42 m)/Spatial tool rail/Home rail button")
             .GetComponent<QuestButton>().Click.Invoke();
