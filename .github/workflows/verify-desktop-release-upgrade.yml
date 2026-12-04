@@ -37,7 +37,7 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
         run: pnpm install --frozen-lockfile --filter @kreoda/desktop...
 
-      - name: Verify public 0.1.2 to 0.1.3 in-app upgrade
+      - name: Verify public 0.1.3 to 0.1.4 in-app upgrade
         timeout-minutes: 48
         shell: pwsh
         run: node scripts/ci/verify-desktop-release-upgrade.cjs
