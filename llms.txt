@@ -61,7 +61,7 @@ equivalence claimed.
 ## Status
 
 - Kernel benchmark: 50/50 (2/2 holdout), Windows 11, OCCT 8.0.1.
-- AI layer tests: 18/18.
+- AI layer tests: 19/19.
 - Native CTest: 452/452 (including the new visibility regression).
 - .NET regression: 479/479; Desktop unit: 688/688; protocol 75/75; command schema 34/34.
 - Live LLM agent benchmark: BLOCKED (no endpoint/credentials).
@@ -71,11 +71,12 @@ equivalence claimed.
 ## Honest limits
 
 External/internal `threaded_rod`/`threaded_hole` are declared square-thread
-approximations from real B-Rep ribs, not exact ISO V-threads. Surface
-loft/sweep/offset are not all exposed in KML 1. Standalone MCP is a headless
-session, not the live Desktop/Quest session bridge. Blueprint HLR is
+approximations from real B-Rep ribs, not exact ISO V-threads. Native surface
+loft/sweep/offset/trim/extend/thicken are exposed in KML 1. Standalone MCP is a
+headless session, not the live Desktop/Quest session bridge. Blueprint HLR is
 raster-approximate. Overhang/bridge/stability are heuristics; mass with infill
 is not modelled.
+
 
 
 

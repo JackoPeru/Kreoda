@@ -64,6 +64,10 @@ assert diameter(holes(d=4)) == 4mm
 export(body, "part.step")
 ```
 
+Surface pipeline: `profile |> surface_extrude(d=10) |> surface_thicken(t=2)`;
+also `surface_revolve`, `surface_loft(profile2,...)`, `surface_sweep(path)`,
+`surface_offset`, `surface_sew`, `surface_trim`, `surface_extend`.
+
 Selectors: `faces.top|bottom|side|planar|cylindrical(d=)|parallel_to(axis.z)`,
 `edges.vertical|horizontal|outer|circular`, `holes(d=6)`.
 

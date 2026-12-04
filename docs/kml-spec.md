@@ -105,7 +105,16 @@ KML is **Z-up**: width is X, depth is Y, height is Z.
 | `linear(count, spacing, axis)` | CreateBodyPattern | count 2..64; source consumed by the pattern |
 | `circular(count, angle, axis)` | CreateCircularBodyPattern | count 2..64 |
 | `translate(x,y,z)` / `rotate(rx,ry,rz)` / `place(...)` | CreateInstance | moves the displayed object; source body hidden |
-| `offset(...)` | not exposed in KML 1 | use shell/boolean |
+| `surface_extrude(d=)` | CreateSurfaceExtrude | profile -> open surface body |
+| `surface_revolve(angle=, axis=)` | CreateSurfaceRevolve | profile -> revolved surface |
+| `surface_loft(profile2, ...)` | CreateSurfaceLoft | 2..128 profile sketches |
+| `surface_sweep(path)` | CreateSurfaceSweep | profile + path sketch |
+| `surface_offset(d=)` | CreateSurfaceOffset | offset a surface body |
+| `surface_sew(other, ..., makeSolid=true)` | CreateSurfaceSew | sew surface bodies, optionally solid |
+| `surface_trim(tool=, keep=faces, uv=[u,v])` | CreateSurfaceTrim | keep a face region |
+| `surface_extend(edge=edges.outer, d=)` | CreateSurfaceExtend | extend one boundary edge |
+| `surface_thicken(t=)` | CreateSurfaceThicken | surface -> solid |
+| `offset(...)` | not exposed as a generic solid offset | use surface_offset/surface_thicken or shell |
 
 Optional `@label` binds the resulting feature so later statements and edit-only
 scripts can address it:
@@ -114,6 +123,21 @@ scripts can address it:
 body = box(50, 30, 10) |> hole(d=8, at=(0,0)) @h1
 assert diameter(h1) == 8mm
 ```
+
+Surface example:
+
+```kml
+profile = polygon([(0,0),(40,0),(40,20),(0,20)], plane=xy)
+sheet = profile |> surface_extrude(d=10)
+assert valid(sheet)
+assert area(sheet) > 0
+part = sheet |> surface_thicken(t=2)
+assert valid(part)
+assert volume(part) > 0
+```
+
+A surface body is an open shell; `volume` is not meaningful until it is
+thickened/sewn into a solid. Validation reports that distinction.
 
 ## Semantic selectors
 

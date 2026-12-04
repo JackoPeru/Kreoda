@@ -38,7 +38,7 @@ adds `.gitignore` for local benchmark output; docs commits follow.
 
 ```
 node --test --test-concurrency=1 packages/agent/dist/test/
-tests 18 · pass 18 · fail 0
+tests 19 · pass 19 · fail 0
 ```
 
 Covers frame/mesh decoding, exact box volume, filleted/shelled enclosure,
@@ -139,8 +139,12 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
    are declared **square-thread approximations** built from real B-Rep ribs;
    they are not ISO/metric V-thread surfaces. The full exact-thread requirement
    is not met, but both external and internal thread geometry exist.
-6. **KML surface operations**: native loft/sweep/offset/trim exist and pass
-   native tests, but KML 1 exposes only the solid subset.
+6. **KML surface operations**: `surface_extrude`, `surface_revolve`,
+   `surface_loft`, `surface_sweep`, `surface_offset`, `surface_sew`,
+   `surface_trim`, `surface_extend` and `surface_thicken` are now lowered to the
+   native surface commands. Surface extrude/thicken is covered by the AI-layer
+   test; the remaining surface calls are exposed but not all have dedicated
+   end-to-end tests.
 7. **Forma head-to-head**: not run; no build/model credentials/budget parity.
 8. **Hardware**: physical Desktop/Quest acceptance remains as in prior reports.
 9. **Blueprint HLR**: raster-approximate, labelled on the sheet.
@@ -154,6 +158,7 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
 **NO-GO** for the full mission acceptance, because live agent, Ubuntu, external
 clients/live collaboration and helical threads are unverified or unimplemented.
 The system is honest about those gaps: no synthetic results were produced.
+
 
 
 

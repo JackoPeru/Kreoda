@@ -7,6 +7,7 @@ Assignment:  body = box(w,d,h) |> fillet(edges.vertical, r=2) |> shell(t=2, open
 Pipeline operations create parametric B-Rep features in the authoritative OCCT core; each keeps history.
 Constructors: box(width,depth,height) (Z-up), cylinder(r,h), sphere(r), polygon(points,plane=xy)
 Operations: extrude(d), revolve(angle), union(shape), subtract(shape), intersect(shape), fillet(edges,r), chamfer(edges,d), shell(t,open=faces), hole(d,at=(x,y),face=faces.top,through=true,depth=), holes(...), mirror(axis.x|y|z), linear(count,spacing,axis), circular(count,angle,axis), translate(x,y,z), rotate(x,y,z)
+Surface ops: profile |> surface_extrude(d=), surface_revolve(angle=), surface_loft(profile2,...), surface_sweep(path), surface_offset(d=), surface_sew(other,...), surface_trim(tool=,keep=faces.top,uv=[u,v]), surface_extend(edge=edges.outer,d=), surface_thicken(t=)
 Selectors: faces.top|bottom|side|planar|cylindrical(d=)|parallel_to(axis.z); edges.vertical|horizontal|outer|circular|parallel_to(axis.z); holes(d=)
 Assertions (mandatory, roll back on failure): valid(s), volume(s), width/height/depth(s), bbox(s), thickness(s), diameter(sel), hole_count(s), distance(a,b), clearance(a,b), no_interference(a,b), symmetry(s,axis.x), near(a,b,tol), mass(s,density)
 Edit one parameter without rebuilding: set body.width = 120   |   set h1.diameter = 5

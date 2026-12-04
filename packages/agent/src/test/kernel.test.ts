@@ -104,6 +104,31 @@ render(b, path="preview.png", views=["iso","front"], width=320, height=240)
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("KML surface extrude and thicken flow through the native surface commands", async () => {
+  const { w, dir } = tempWorkspace();
+  try {
+    await w.open();
+    const r = await w.evaluate(`kml 1
+units(mm)
+profile = polygon([(0,0),(40,0),(40,20),(0,20)], plane=xy)
+s = profile |> surface_extrude(d=10)
+assert valid(s)
+assert area(s) > 0
+solid = s |> surface_thicken(t=2)
+assert valid(solid)
+assert volume(solid) > 0
+assert height(solid) == 10mm
+`, { strict: true, save: true });
+    assert.equal(r.ok, true, JSON.stringify(r.error));
+    const snap = await w.refresh();
+    assert.ok(snap.features.some((f) => f.type === "SurfaceExtrude"));
+    assert.ok(snap.features.some((f) => f.type === "SurfaceThicken"));
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("approximate external and internal square threads are real B-Rep geometry", async () => {
   const { w, dir } = tempWorkspace();
   try {

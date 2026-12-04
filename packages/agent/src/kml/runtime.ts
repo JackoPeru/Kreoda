@@ -40,6 +40,8 @@ export interface ShapeValue {
   baseType: string;
   tip: string;
   sketchId?: string;
+  /** True while the object is an open surface, false for solids. */
+  surface?: boolean;
   labels: Record<string, FeatureRef>;
   features: string[];
 }
@@ -248,7 +250,8 @@ export class KmlRuntime {
         }
         scope.values.set(stmt.name, value);
         if (isShape(value)) {
-          this.symbols[stmt.name] = { featureId: value.baseFeatureId, type: value.baseType };
+          const tipType = this.existing.get(value.tip)?.type ?? value.baseType;
+          this.symbols[stmt.name] = { featureId: value.tip, type: tipType };
           const tipFeature = this.existing.get(value.tip);
           const baseRef: FeatureRef = {
             kind: "feature",
@@ -970,7 +973,12 @@ export class KmlRuntime {
     const sig = signatureOf(call);
     const existing = this.existing.get(featureId);
 
-    const finish = (tip: string, type: string, labels: Record<string, FeatureRef> = {}): ShapeValue => {
+    const finish = (
+      tip: string,
+      type: string,
+      labels: Record<string, FeatureRef> = {},
+      patch: Partial<ShapeValue> = {},
+    ): ShapeValue => {
       const rec = this.existing.get(tip);
       const params = rec ? paramsRecord(rec) : {};
       const ref: FeatureRef = { kind: "feature", featureId: tip, type, params };
@@ -979,7 +987,7 @@ export class KmlRuntime {
         scope.values.set(k, v);
         this.labels[k] = v;
       }
-      return { ...input, tip, labels: merged, features: [...input.features, tip] };
+      return { ...input, tip, labels: merged, features: [...input.features, tip], ...patch };
     };
 
     const ensure = async (expectedType: string, create: () => Promise<string>, update: () => Promise<void>, signature = sig): Promise<string> => {
@@ -1159,8 +1167,109 @@ export class KmlRuntime {
         await this.hideConsumed(input.tip);
         return result;
       }
+      case "surface_extrude": {
+        if (!input.sketchId) throw new KmlRuntimeError("KML_OP", "surface_extrude needs a polygon/profile", call.line, call.column);
+        const d = num(kwargs["distance"] ?? kwargs["d"] ?? kwargs["$0"], "surface extrude distance", call);
+        const result = await this.createOp(input, label, "SurfaceExtrude", featureId, call, () =>
+          this.session.command(COMMAND.CreateSurfaceExtrude, { featureId, sketchId: input.sketchId, distanceMm: d }),
+          finish, `SurfaceExtrude:${d}`, { distanceMm: d }, { surface: true, sketchId: undefined });
+        await this.hideConsumed(input.sketchId);
+        return result;
+      }
+      case "surface_revolve": {
+        if (!input.sketchId) throw new KmlRuntimeError("KML_OP", "surface_revolve needs a polygon/profile", call.line, call.column);
+        const angle = num(kwargs["angle"] ?? kwargs["a"] ?? kwargs["$0"] ?? 360, "surface revolve angle", call);
+        const axis = kwargs["axis"] ?? kwargs["$1"];
+        const vector = isAxis(axis) ? axis.vector : [1, 0, 0] as [number, number, number];
+        const result = await this.createOp(input, label, "SurfaceRevolve", featureId, call, () =>
+          this.session.command(COMMAND.CreateSurfaceRevolve, {
+            featureId, sketchId: input.sketchId, angleDeg: angle,
+            axisOriginXMm: 0, axisOriginYMm: 0, axisOriginZMm: 0,
+            axisX: vector[0], axisY: vector[1], axisZ: vector[2],
+          }), finish, `SurfaceRevolve:${angle}`, { angleDeg: angle }, { surface: true, sketchId: undefined });
+        await this.hideConsumed(input.sketchId);
+        return result;
+      }
+      case "surface_loft": {
+        const profiles = [input.sketchId, ...Object.entries(kwargs).filter(([k]) => k.startsWith("$")).map(([, v]) => isShape(v) ? v.sketchId : undefined)].filter((v): v is string => Boolean(v));
+        const unique = [...new Set(profiles)];
+        if (unique.length < 2) throw new KmlRuntimeError("KML_OP", "surface_loft needs at least two profile sketches", call.line, call.column);
+        const result = await this.createOp(input, label, "SurfaceLoft", featureId, call, () =>
+          this.session.command(COMMAND.CreateSurfaceLoft, { featureId, sketchIds: unique }), finish, `SurfaceLoft:${unique.length}`, {}, { surface: true, sketchId: undefined });
+        for (const id of unique) await this.hideConsumed(id);
+        return result;
+      }
+      case "surface_sweep": {
+        if (!input.sketchId) throw new KmlRuntimeError("KML_OP", "surface_sweep needs a profile sketch", call.line, call.column);
+        const path = kwargs["path"] ?? kwargs["$0"];
+        if (!isShape(path) || !path.sketchId) throw new KmlRuntimeError("KML_OP", "surface_sweep needs a path sketch", call.line, call.column);
+        const result = await this.createOp(input, label, "SurfaceSweep", featureId, call, () =>
+          this.session.command(COMMAND.CreateSurfaceSweep, { featureId, profileSketchId: input.sketchId, pathSketchId: path.sketchId }),
+          finish, `SurfaceSweep:${path.sketchId}`, {}, { surface: true, sketchId: undefined });
+        await this.hideConsumed(input.sketchId);
+        await this.hideConsumed(path.sketchId);
+        return result;
+      }
+      case "surface_offset": {
+        const d = num(kwargs["distance"] ?? kwargs["d"] ?? kwargs["$0"], "surface offset distance", call);
+        const result = await this.createOp(input, label, "SurfaceOffset", featureId, call, () =>
+          this.session.command(COMMAND.CreateSurfaceOffset, { featureId, targetId: input.tip, distanceMm: d }),
+          finish, `SurfaceOffset:${d}`, { distanceMm: d }, { surface: true });
+        await this.hideConsumed(input.tip);
+        return result;
+      }
+      case "surface_thicken": {
+        const t = num(kwargs["thickness"] ?? kwargs["t"] ?? kwargs["$0"], "surface thickness", call);
+        const result = await this.createOp(input, label, "SurfaceThicken", featureId, call, () =>
+          this.session.command(COMMAND.CreateSurfaceThicken, { featureId, targetId: input.tip, thicknessMm: t }),
+          finish, `SurfaceThicken:${t}`, { thicknessMm: t }, { surface: false, sketchId: undefined });
+        await this.hideConsumed(input.tip);
+        return result;
+      }
+      case "surface_sew": {
+        const others = Object.entries(kwargs).filter(([k]) => k.startsWith("$")).map(([, v]) => v).filter(isShape);
+        const ids = [input.tip, ...others.map((s) => s.tip)];
+        if (ids.length < 2) throw new KmlRuntimeError("KML_OP", "surface_sew needs at least two surfaces", call.line, call.column);
+        const makeSolid = truthy(kwargs["makeSolid"] ?? kwargs["solid"] ?? false);
+        const result = await this.createOp(input, label, makeSolid ? "SurfaceSewnSolid" : "SurfaceSew", featureId, call, () =>
+          this.session.command(COMMAND.CreateSurfaceSew, { featureId, featureIds: ids, toleranceMm: 0.01, makeSolid }),
+          finish, `SurfaceSew:${ids.length}`, {}, { surface: !makeSolid, sketchId: undefined });
+        for (const id of ids) await this.hideConsumed(id);
+        return result;
+      }
+      case "surface_trim": {
+        const tool = kwargs["tool"] ?? kwargs["with"] ?? kwargs["$0"];
+        if (!isShape(tool)) throw new KmlRuntimeError("KML_OP", "surface_trim needs a tool surface", call.line, call.column);
+        const keepSel = kwargs["keep"] ?? kwargs["face"];
+        const selector = keepSel !== undefined ? selectorFromUnknown(keepSel, call)! : makeSelector("faces", ["top"], "faces.top");
+        const selected = await this.resolve(call, input, selector, true);
+        const face = selected.items[0] as EntitySummary;
+        const uv = Array.isArray(kwargs["uv"]) ? kwargs["uv"] : [0.5, 0.5];
+        const result = await this.createOp(input, label, "SurfaceTrim", featureId, call, () =>
+          this.session.command(COMMAND.CreateSurfaceTrim, {
+            featureId, targetId: input.tip, toolId: tool.tip,
+            keepFace: { type: "face", featureId: input.tip, persistentFaceId: face.persistentId },
+            keepUv: [num(uv[0], "trim u", call), num(uv[1], "trim v", call)],
+          }), finish, `SurfaceTrim:${face.persistentId}`, {}, { surface: true });
+        await this.hideConsumed(input.tip);
+        await this.hideConsumed(tool.tip);
+        return result;
+      }
+      case "surface_extend": {
+        const edgeSel = kwargs["edge"] ?? kwargs["boundary"] ?? kwargs["$0"];
+        const selector = edgeSel !== undefined ? selectorFromUnknown(edgeSel, call)! : makeSelector("edges", ["outer"], "edges.outer");
+        const selected = await this.resolve(call, input, selector, true);
+        const edge = selected.items[0] as EntitySummary;
+        const d = num(kwargs["distance"] ?? kwargs["d"] ?? kwargs["$1"], "surface extend distance", call);
+        return this.createOp(input, label, "SurfaceExtend", featureId, call, () =>
+          this.session.command(COMMAND.CreateSurfaceExtend, {
+            featureId, targetId: input.tip,
+            boundaryEdge: { type: "edge", featureId: input.tip, persistentEdgeId: edge.persistentId },
+            distanceMm: d,
+          }), finish, `SurfaceExtend:${d}`, { distanceMm: d }, { surface: true });
+      }
       case "offset":
-        throw new KmlRuntimeError("KML_NOT_IMPLEMENTED", "offset is not exposed through KML 1 yet; use shell or a boolean", call.line, call.column);
+        throw new KmlRuntimeError("KML_NOT_IMPLEMENTED", "generic solid offset is not exposed; use surface_offset/surface_thicken or shell", call.line, call.column);
       default:
         throw new KmlRuntimeError("KML_UNKNOWN_OP", `unknown operation ${name}`, call.line, call.column);
     }
@@ -1173,9 +1282,10 @@ export class KmlRuntime {
     featureId: string,
     call: Expr,
     create: () => Promise<unknown>,
-    finish: (tip: string, type: string, labels?: Record<string, FeatureRef>) => ShapeValue,
+    finish: (tip: string, type: string, labels?: Record<string, FeatureRef>, patch?: Partial<ShapeValue>) => ShapeValue,
     signature = signatureOf(call as never),
     params: Record<string, number> = {},
+    patch: Partial<ShapeValue> = {},
   ): Promise<ShapeValue> {
     const existing = this.existing.get(featureId);
     if (existing) {
@@ -1187,14 +1297,14 @@ export class KmlRuntime {
       }
       await this.updateParams(featureId, existing, params, call);
       this.ops[featureId] = { featureId, type, signature };
-      return finish(featureId, type);
+      return finish(featureId, type, {}, { ...patch, surface: patch.surface ?? type.startsWith("Surface") });
     }
     await create();
     this.usedIds.add(featureId);
     this.createdThisRun.add(featureId);
     this.remember(featureId, type, params);
     this.ops[featureId] = { featureId, type, signature };
-    return finish(featureId, type);
+    return finish(featureId, type, {}, { ...patch, surface: patch.surface ?? type.startsWith("Surface") });
   }
 
   private async numOp(
@@ -1600,6 +1710,8 @@ const SHAPE_CONSTRUCTORS = new Set(["box", "cylinder", "sphere", "polygon", "pro
 const SHAPE_OPERATIONS = new Set([
   "extrude", "revolve", "union", "subtract", "intersect", "fillet", "chamfer", "shell",
   "hole", "holes", "mirror", "linear", "circular", "translate", "rotate", "place", "offset",
+  "surface_extrude", "surface_revolve", "surface_loft", "surface_sweep", "surface_offset",
+  "surface_thicken", "surface_sew", "surface_trim", "surface_extend",
 ]);
 const ASSERT_FUNCTIONS = new Set([
   "valid", "volume", "area", "mass", "bbox", "width", "height", "depth", "dx", "dy", "dz",

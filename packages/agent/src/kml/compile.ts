@@ -30,6 +30,8 @@ const CONSTRUCTORS = new Set(["box", "cylinder", "sphere", "polygon", "profile"]
 const OPERATIONS = new Set([
   "extrude", "revolve", "union", "subtract", "intersect", "fillet", "chamfer", "shell",
   "hole", "holes", "mirror", "linear", "circular", "translate", "rotate", "place",
+  "surface_extrude", "surface_revolve", "surface_loft", "surface_sweep", "surface_offset",
+  "surface_thicken", "surface_sew", "surface_trim", "surface_extend",
 ]);
 const METRICS = new Set([
   "valid", "volume", "area", "mass", "bbox", "width", "height", "depth", "dx", "dy", "dz",
