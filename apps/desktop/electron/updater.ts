@@ -290,13 +290,23 @@ export function verifyManifest(
   }
 }
 
-/** Check a feed for a strictly newer release. Signature remains caller-owned. */
-export async function checkFeed(
+/** Authenticate the producer before treating a feed as current or newer. */
+export async function checkTrustedFeed(
   feedUrl: string,
   currentVersion: string,
-  options: { allowGitHubReleaseRedirects?: boolean } = {},
+  publicKeyPem: string,
+  options: { official?: boolean; allowGitHubReleaseRedirects?: boolean } = {},
 ): Promise<{ available: boolean; manifest?: UpdateManifest }> {
-  const manifest = await fetchManifest(feedUrl, options);
+  const manifest = await fetchManifest(feedUrl, {
+    allowGitHubReleaseRedirects: options.allowGitHubReleaseRedirects,
+  });
+  if (!verifyManifest(manifest, publicKeyPem)) {
+    throw new Error("update manifest signature is invalid");
+  }
+  if (options.official &&
+      !isOfficialReleaseInstallerUrl(manifest.url, manifest.version)) {
+    throw new Error("official update URL does not match signed release version");
+  }
   if (!isNewer(currentVersion, manifest.version)) return { available: false };
   return { available: true, manifest };
 }
