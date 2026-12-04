@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
-import type { CoreMeshData, SketchModel } from "@kreoda/protocol";
+import { CommandType, type CoreMeshData, type SketchModel } from "@kreoda/protocol";
 import { HomeScreen } from "../components/home/HomeScreen";
 import { openDocument, openDocumentAtPath, saveDocument } from "../components/workspace/WorkspaceActions";
 import { PluginsDialog } from "../components/PluginsDialog";
@@ -431,6 +431,7 @@ export function App() {
         useDocumentUiStore.getState().upsertMesh(featureId, mesh, s.revision, s.epoch);
         return (window as unknown as { __kreoda_test: { snapshot: () => unknown } }).__kreoda_test.snapshot();
       },
+      surfaceMeshVolumeE2E: async (featureId: string) => (await coreClient.requestMesh(featureId, 2)).volumeMm3,
       viewportRenderStats,
       projectionRenderSummary: viewportSketchProjectionSummary,
       // Crash-bundle E2E: same path as the banner button (works anytime).
@@ -584,6 +585,36 @@ export function App() {
         });
         useSelectionStore.getState().select(featureId, false);
         return (window as unknown as { __kreoda_test: { snapshot: () => unknown } }).__kreoda_test.snapshot();
+      },
+      surfaceLoftSewFixtureE2E: async () => {
+        const datum = await coreClient.datumCommand(CommandType.CreateDatumPlane, {
+          definition: { type: "offset", base: { type: "principal", planeKind: "XY" }, offsetMm: 20 },
+        });
+        const topPlane = datum.datums.find(item => item.kind === "DatumPlane" && item.definition.offsetMm === 20);
+        if (!topPlane) throw new Error("surface fixture offset plane was not created");
+        const square: SketchModel = {
+          points: [
+            { id: "a", x: 0, y: 0, fixed: true }, { id: "b", x: 10, y: 0, fixed: true },
+            { id: "c", x: 10, y: 10, fixed: true }, { id: "d", x: 0, y: 10, fixed: true },
+          ],
+          lines: [
+            { id: "ab", p1: "a", p2: "b" }, { id: "bc", p1: "b", p2: "c" },
+            { id: "cd", p1: "c", p2: "d" }, { id: "da", p1: "d", p2: "a" },
+          ],
+          circles: [], arcs: [], constraints: [],
+        };
+        const capLine = (z: number): SketchModel => ({
+          points: [{ id: "a", x: 0, y: z, fixed: true }, { id: "b", x: 10, y: z, fixed: true }],
+          lines: [{ id: "edge", p1: "a", p2: "b" }],
+          circles: [], arcs: [], constraints: [],
+        });
+        const loftBottom = await coreClient.createSketch({ planeKind: "XY", model: square });
+        const loftTop = await coreClient.createSketch({ planeKind: "XY", supportRef: topPlane.featureId, model: square });
+        const capBottom = await coreClient.createSketch({ planeKind: "YZ", model: capLine(0) });
+        const capTop = await coreClient.createSketch({ planeKind: "YZ", model: capLine(20) });
+        const snapshot = await coreClient.requestSnapshot();
+        await syncFromCoreList(snapshot.features, snapshot.revision, snapshot.sketches, null, snapshot.datums);
+        return { loftBottom: loftBottom.featureId, loftTop: loftTop.featureId, capBottom: capBottom.featureId, capTop: capTop.featureId };
       },
       editProjectionSourceCircle: async (featureId: string, radiusMm: number, entityId?: string) => {
         const full = await coreClient.requestSketch(featureId);
