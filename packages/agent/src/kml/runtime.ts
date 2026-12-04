@@ -616,6 +616,14 @@ export class KmlRuntime {
     const kw = await this.evalKwargs(expr, scope);
     const symbol = this.pendingSymbol(scope);
     const at = expr;
+    if (this.isIncremental) {
+      throw new KmlRuntimeError(
+        "KML_REBUILD_REQUIRED",
+        `${name} composes several features; incremental generation is not supported. Use a fresh evaluation/checkpoint.`,
+        at.line,
+        at.column,
+      );
+    }
     if (name === "gear") {
       const module = num(kw["module"] ?? kw["m"] ?? kw["$0"], "gear module", at);
       const teeth = Math.trunc(num(kw["teeth"] ?? kw["z"] ?? kw["$1"], "gear teeth", at));
@@ -1632,24 +1640,29 @@ function signatureAst(call: Extract<Expr, { kind: "call" }>): unknown {
     "r", "radius", "d", "diameter", "t", "thickness", "wall", "depth", "count", "n", "spacing", "s", "angle", "a",
     "distance",
   ]);
-  const exprSig = (e: Expr): unknown => {
-    if (e.kind === "number") return "#";
+  const exprSig = (e: Expr, preserveNumbers = false): unknown => {
+    if (e.kind === "number") return preserveNumbers ? e.value : "#";
     if (e.kind === "member" || e.kind === "ident") return memberChain(e)?.join(".") ?? e.kind;
-    if (e.kind === "call") return { c: e.callee, a: e.args.map(exprSig), k: e.kwargs.map((k) => [k.name, updatable.has(k.name) ? "#" : exprSig(k.value)]) };
-    if (e.kind === "array") return e.items.map(exprSig);
-    if (e.kind === "object") return e.entries.map((x) => [x.key, exprSig(x.value)]);
-    if (e.kind === "binary") return [e.op, exprSig(e.left), exprSig(e.right)];
-    if (e.kind === "unary") return [(e as Extract<Expr, { kind: "unary" }>).op, exprSig((e as Extract<Expr, { kind: "unary" }>).operand)];
+    if (e.kind === "call") return { c: e.callee, a: e.args.map((x) => exprSig(x, true)), k: e.kwargs.map((k) => [k.name, updatable.has(k.name) ? "#" : exprSig(k.value, true)]) };
+    if (e.kind === "array") return e.items.map((x) => exprSig(x, preserveNumbers));
+    if (e.kind === "object") return e.entries.map((x) => [x.key, exprSig(x.value, preserveNumbers)]);
+    if (e.kind === "binary") return [e.op, exprSig(e.left, preserveNumbers), exprSig(e.right, preserveNumbers)];
+    if (e.kind === "unary") {
+      const u = e as Extract<Expr, { kind: "unary" }>;
+      return [u.op, exprSig(u.operand, preserveNumbers)];
+    }
     if (e.kind === "string") return e.value;
     if (e.kind === "bool") return e.value;
-    if (e.kind === "pipe") return [exprSig(e.input), exprSig(e.op)];
-    if (e.kind === "index") return [exprSig(e.object), exprSig(e.index)];
+    if (e.kind === "pipe") return [exprSig(e.input, preserveNumbers), exprSig(e.op, preserveNumbers)];
+    if (e.kind === "index") return [exprSig(e.object, preserveNumbers), exprSig(e.index, preserveNumbers)];
     return (e as unknown as { kind: string }).kind;
   };
   return {
     c: call.callee,
-    a: call.args.map((a, i) => (i > 0 ? exprSig(a) : exprSig(a))),
-    k: call.kwargs.map((k) => [k.name, updatable.has(k.name) ? "#" : exprSig(k.value)]),
+    // Positional arguments (hole positions, pattern spacing, placements) are
+    // structural: changing them must rebuild, not silently skip the feature.
+    a: call.args.map((a) => exprSig(a, true)),
+    k: call.kwargs.map((k) => [k.name, updatable.has(k.name) ? "#" : exprSig(k.value, true)]),
     l: call.label ?? null,
   };
 }
