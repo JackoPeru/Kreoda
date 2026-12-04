@@ -7,9 +7,10 @@ Assignment:  body = box(w,d,h) |> fillet(edges.vertical, r=2) |> shell(t=2, open
 Pipeline operations create parametric B-Rep features in the authoritative OCCT core; each keeps history.
 Constructors: box(width,depth,height) (Z-up), cylinder(r,h), sphere(r), polygon(points,plane=xy)
 Operations: extrude(d), revolve(angle), union(shape), subtract(shape), intersect(shape), fillet(edges,r), chamfer(edges,d), shell(t,open=faces), hole(d,at=(x,y),face=faces.top,through=true,depth=), holes(...), mirror(axis.x|y|z), linear(count,spacing,axis), circular(count,angle,axis), translate(x,y,z), rotate(x,y,z)
-Surface ops: profile |> surface_extrude(d=), surface_revolve(angle=), surface_loft(profile2,...), surface_sweep(path), surface_offset(d=), surface_sew(other,...), surface_trim(tool=,keep=faces.top,uv=[u,v]), surface_extend(edge=edges.outer,d=), surface_thicken(t=)
-Thread: cylinder(minorDiameter/2,length) |> thread(major=10,pitch=1.5,length=6) — native swept triangular helical B-Rep; threaded_rod/threaded_hole are box approximations.
-Selectors: faces.top|bottom|side|planar|cylindrical(d=)|parallel_to(axis.z); edges.vertical|horizontal|outer|circular|parallel_to(axis.z); holes(d=)
+Surface ops: profile |> surface_extrude(d=), surface_revolve(angle=), surface_loft(profile2,...), surface_sweep(path), surface_offset(d=), surface_sew(other,...), surface_trim(tool=,keep=faces.all,uv=[u,v]), surface_extend(edge=edges.top,d=), surface_thicken(t=)
+Thread: cylinder(minorDiameter/2,length) |> thread(major=10,pitch=1.5,length=6) - native swept helical B-Rep with a truncated 60° V approximation and ISO-based depth approximations; threaded_rod/threaded_hole are square-thread approximations.
+Sketch placement: polygon(points,plane=xy,offset=20) and polyline(points,plane,offset=) create a datum-offset sketch; offset follows the plane normal (XY:+Z, XZ:-Y, YZ:+X).
+Selectors: faces.top|bottom|side|planar|cylindrical(d=)|parallel_to(axis.z); edges.vertical|horizontal|outer|circular|top|bottom|parallel_to(axis.z); holes(d=)
 Assertions (mandatory, roll back on failure): valid(s), volume(s), width/height/depth(s), bbox(s), thickness(s), diameter(sel), hole_count(s), distance(a,b), clearance(a,b), no_interference(a,b), symmetry(s,axis.x), near(a,b,tol), mass(s,density)
 Edit one parameter without rebuilding: set body.width = 120   |   set h1.diameter = 5
 Labels: ... |> hole(d=4) @h1
@@ -29,7 +30,7 @@ faces.parallel_to(axis.z) / faces.perpendicular_to(axis.z)
 faces.cylindrical(radius=5) or (diameter=10)
 edges.vertical|horizontal: straight edges parallel/perpendicular to Z
 edges.outer: edges touching the body bounding-box boundary; combine edges.vertical.outer
-edges.circular; holes(d=6)
+edges.circular; edges.top|bottom: highest/lowest boundary loop by bbox centre; holes(d=6)
 Ambiguity returns SELECTOR_AMBIGUOUS with candidate persistent IDs; empty returns SELECTOR_EMPTY.`,
   inspect: `INSPECT (headless, deterministic)
 summary/features/body/faces/edges/volume/area/bbox/mass/distance/angle/thickness/interference/validate/radius/diameter/manipulators/topology/select.
@@ -168,4 +169,3 @@ export function specText(topic?: string): string {
   }
   return TOPICS[topic] ?? `unknown topic ${topic}; available: ${Object.keys(TOPICS).join(", ")}`;
 }
-

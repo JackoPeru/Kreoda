@@ -85,7 +85,12 @@ angle parameters are degrees.
 | `box(width, depth, height)` | native Box, X × Y × Z |
 | `cylinder(radius, height)` | native cylinder along +Z |
 | `sphere(radius)` | native sphere |
-| `polygon([(x,y), ...], plane=xy|xz|yz)` | constrained-free sketch with a closed polyline |
+| `polygon([(x,y), ...], plane=xy|xz|yz, offset=)` | constrained-free sketch with a closed polyline |
+| `polyline([(x,y), ...], plane=xy|xz|yz, offset=)` | open sketch wire (sweep paths, profile edges) |
+
+`offset=` places the sketch on a parallel datum plane, offset along that plane's
+normal (XY: +Z, XZ: -Y, YZ: +X). It is the only 3D sketch placement KML 1
+exposes; free origin/orientation sketches are not yet modelled.
 
 KML is **Z-up**: width is X, depth is Y, height is Z.
 
@@ -111,10 +116,10 @@ KML is **Z-up**: width is X, depth is Y, height is Z.
 | `surface_sweep(path)` | CreateSurfaceSweep | profile + path sketch |
 | `surface_offset(d=)` | CreateSurfaceOffset | offset a surface body |
 | `surface_sew(other, ..., makeSolid=true)` | CreateSurfaceSew | sew surface bodies, optionally solid |
-| `surface_trim(tool=, keep=faces, uv=[u,v])` | CreateSurfaceTrim | keep a face region |
-| `surface_extend(edge=edges.outer, d=)` | CreateSurfaceExtend | extend one boundary edge |
+| `surface_trim(tool=, keep=faces, uv=[u,v])` | CreateSurfaceTrim | keep a face region; `faces.all` is valid for single-face surfaces |
+| `surface_extend(edge=edges.outer, d=)` | CreateSurfaceExtend | extend one boundary edge; `edges.top`/`edges.bottom` disambiguate rims |
 | `surface_thicken(t=)` | CreateSurfaceThicken | surface -> solid |
-| `thread(major=, pitch=, length=, internal=false, center=)` | CreateThread | native swept triangular helical B-Rep; truncated-V profile, not ISO-truncated |
+| `thread(major=, pitch=, length=, internal=false, center=)` | CreateThread | native swept helical B-Rep; truncated 60° V approximation, ISO-based depth approximations; tolerance classes not modeled |
 | `offset(...)` | not exposed as a generic solid offset | use surface_offset/surface_thicken or shell |
 
 Optional `@label` binds the resulting feature so later statements and edit-only
@@ -137,6 +142,21 @@ assert valid(part)
 assert volume(part) > 0
 ```
 
+Loft/sweep example with datum-offset profiles:
+
+```kml
+lower = polygon([(0,0),(20,0),(20,10),(0,10)])
+upper = polygon([(5,2),(15,2),(15,8),(5,8)], offset=20)
+loft = lower |> surface_loft(upper)
+assert valid(loft)
+assert area(loft) > 0
+
+path = polyline([(0,0),(0,20),(4,24)], plane=xz)
+swept = polygon([(0,0),(0,8),(5,8),(5,0)]) |> surface_sweep(path)
+assert valid(swept)
+assert area(swept) > 0
+```
+
 A surface body is an open shell; `volume` is not meaningful until it is
 thickened/sewn into a solid. Validation reports that distinction.
 
@@ -151,7 +171,8 @@ Faces: `faces.all`, `faces.top`, `faces.bottom`, `faces.side`,
 `faces.cylindrical(radius=5)` or `(diameter=10)`.
 
 Edges: `edges.all`, `edges.vertical`, `edges.horizontal`, `edges.outer`,
-`edges.inner`, `edges.circular`, `edges.linear`, `edges.parallel_to(axis.z)`.
+`edges.inner`, `edges.circular`, `edges.linear`, `edges.top`, `edges.bottom`,
+`edges.parallel_to(axis.z)`.
 Terms chain: `edges.vertical.outer`.
 
 Holes: `holes(d=6)` resolves Hole/HolePattern features on the current body and
@@ -233,9 +254,10 @@ operations, not static models:
   (major-diameter bore + stepped helical rib fused into the wall). Flanks are
   faceted per segment and are **not** an ISO/metric V-thread surface.
 - `thread(major=, pitch=, length=, internal=false, center=(x,y))` — native
-  swept triangular helical B-Rep (truncated 60° V-profile, no ISO truncation).
-  Applied to a minor-diameter cylinder or, with `internal=true`, to a block
-  with a major-diameter bore.
+  swept helical B-Rep with a truncated 60° V approximation and ISO-based depth
+  approximations. Applied to a minor-diameter cylinder or, with
+  `internal=true`, to a block with a major-diameter bore. Exact flank-angle
+  certification, tolerance classes and rounded roots remain open.
 
 ## Error model
 
@@ -258,9 +280,8 @@ available, and suggested corrections. Error codes include:
 - Hidden-line removal in SVG blueprints is raster-approximate and labelled.
 - Gear flanks and symmetry are approximations and are labelled as such by the
   runtime warnings.
-- `thread(...)` is a native swept triangular helical B-Rep with a truncated 60°
-  V-profile; ISO crest/root truncation and tolerance classes are not modeled.
-  The generator helpers `threaded_rod`/`threaded_hole` are faster stepped
-  square-thread approximations.
-
-
+- `thread(...)` is a native swept helical B-Rep with a truncated 60° V
+  approximation and ISO-based depth approximations; exact flank certification,
+  tolerance classes and rounded roots remain open. The generator helpers
+  `threaded_rod`/`threaded_hole` are faster stepped square-thread
+  approximations.

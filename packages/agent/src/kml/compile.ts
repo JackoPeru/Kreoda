@@ -26,7 +26,7 @@ export interface CompileResult {
   exports: string[];
 }
 
-const CONSTRUCTORS = new Set(["box", "cylinder", "sphere", "polygon", "profile"]);
+const CONSTRUCTORS = new Set(["box", "cylinder", "sphere", "polygon", "profile", "polyline"]);
 const OPERATIONS = new Set([
   "extrude", "revolve", "union", "subtract", "intersect", "fillet", "chamfer", "shell",
   "hole", "holes", "mirror", "linear", "circular", "translate", "rotate", "place",

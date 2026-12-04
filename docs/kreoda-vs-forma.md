@@ -17,7 +17,7 @@ verified capabilities, not marketing numbers.
 | Booleans | OCCT, exact B-Rep | BVH mesh CSG, watertight manifold |
 | Fillet/chamfer/shell | native B-Rep features | mesh bevel/shell |
 | Revolve/loft/sweep | native surface/solid features (not all exposed in KML 1) | pipe/loft/sweep in Forma-Pipe |
-| Helical thread | native swept triangular helical B-Rep + external/internal square-thread helpers; ISO truncation not modeled | advertised `thread` (vendor claim) |
+| Helical thread | native swept helical B-Rep with a truncated 60° V approximation + external/internal square-thread helpers; ISO tolerance classes not modeled | advertised `thread` (vendor claim) |
 | Assemblies | native mates/concentric/distance/angle | spatial constraints (`on`, `align`), clearance |
 | Persistent topology | OCAF/TNaming + semantic role fallback | mesh semantic selectors |
 | Import/export | ICAD, STEP, STL, 3MF, OBJ, glTF/GLB | GLB/OBJ/STL import; GLB/STEP/3MF/STL/OBJ/SVG/PNG export |
@@ -46,7 +46,7 @@ verified capabilities, not marketing numbers.
 |---|---|---|
 | Kernel benchmark, 50 original tasks, 2 holdout | **50/50 pass**, holdout 2/2, Windows 11, OCCT 8.0.1 | measured, reproducible via `kreoda bench kernel` |
 | Independent expectations | analytic volumes/bboxes/feature counts declared in `tasks.ts`; exports parsed independently and re-imported in a fresh core process | measured |
-| Native regression | 454/454 CTest (including the new visibility regression) | measured |
+| Native regression | 455/455 CTest (including the new visibility regression) | measured |
 | Managed client regression | 479/479 (.NET SessionClient/ModelingAgent/HermesBridge/Benchmark) | measured |
 | Agent benchmark | **BLOCKED**: no LLM endpoint/credentials on this host | not run; no result claimed |
 | Ubuntu Server | **BLOCKED**: no WSL distro or Docker on this host | not run |
@@ -63,5 +63,3 @@ verified capabilities, not marketing numbers.
 - Kreoda's agentic superiority is **not demonstrated**. It has a smaller/compact
   interface and measured kernel reliability, but the live agent benchmark and
   same-model comparison are open gates.
-
-

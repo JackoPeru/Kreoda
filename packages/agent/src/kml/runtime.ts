@@ -135,8 +135,8 @@ interface Scope {
 }
 
 const UNIT_SCALE: Record<Units, number> = { mm: 1, cm: 10, m: 1000, in: 25.4 };
-const PRESET_FACE_TERMS = new Set(["top", "bottom", "side", "planar", "cylindrical", "spherical", "conical", "toric"]);
-const PRESET_EDGE_TERMS = new Set(["vertical", "horizontal", "outer", "inner", "circular", "linear", "all"]);
+const PRESET_FACE_TERMS = new Set(["top", "bottom", "side", "planar", "cylindrical", "spherical", "conical", "toric", "all"]);
+const PRESET_EDGE_TERMS = new Set(["vertical", "horizontal", "outer", "inner", "circular", "linear", "top", "bottom", "all"]);
 
 export class KmlRuntime {
   private scope: Scope = { values: new Map(), fnDepth: 0 };
@@ -894,6 +894,9 @@ export class KmlRuntime {
     if (callee === "polygon" || callee === "profile") {
       return this.createPolygon(symbol, expr, scope);
     }
+    if (callee === "polyline") {
+      return this.createPolyline(symbol, expr, scope);
+    }
     throw new KmlRuntimeError("KML_CONSTRUCTOR", `unknown shape constructor ${callee}`, expr.line, expr.column);
   }
 
@@ -925,31 +928,54 @@ export class KmlRuntime {
     };
   }
 
-  private async createPolygon(symbol: string, expr: Extract<Expr, { kind: "call" }>, scope: Scope): Promise<ShapeValue> {
+  private async createPlanarSketch(
+    symbol: string,
+    expr: Extract<Expr, { kind: "call" }>,
+    scope: Scope,
+    closed: boolean,
+  ): Promise<ShapeValue> {
     const kw = await this.evalKwargs(expr, scope);
     const rawPoints = (kw["points"] ?? kw["$0"]) as Value;
-    if (!Array.isArray(rawPoints) || rawPoints.length < 3) throw new KmlRuntimeError("KML_POLYGON", "polygon needs at least three [x,y] points", expr.line, expr.column);
+    const minimum = closed ? 3 : 2;
+    if (!Array.isArray(rawPoints) || rawPoints.length < minimum) {
+      throw new KmlRuntimeError("KML_POLYGON", `${closed ? "polygon" : "polyline"} needs at least ${minimum} [x,y] points`, expr.line, expr.column);
+    }
     const points: [number, number][] = [];
     for (const p of rawPoints) {
       if (!Array.isArray(p) || p.length < 2 || typeof p[0] !== "number" || typeof p[1] !== "number") {
-        throw new KmlRuntimeError("KML_POLYGON", "polygon points must be [x,y] numbers", expr.line, expr.column);
+        throw new KmlRuntimeError("KML_POLYGON", "points must be [x,y] numbers", expr.line, expr.column);
       }
       points.push([p[0], p[1]]);
     }
-    if (points.length > 512) throw new KmlRuntimeError("KML_LIMIT", "polygon exceeds 512 points", expr.line, expr.column);
-    if (Math.abs(points[0]![0] - points[points.length - 1]![0]) < 1e-9 && Math.abs(points[0]![1] - points[points.length - 1]![1]) < 1e-9) points.pop();
+    if (points.length > 512) throw new KmlRuntimeError("KML_LIMIT", "sketch exceeds 512 points", expr.line, expr.column);
+    if (closed && Math.abs(points[0]![0] - points[points.length - 1]![0]) < 1e-9 && Math.abs(points[0]![1] - points[points.length - 1]![1]) < 1e-9) points.pop();
     const plane = String(kw["plane"] ?? kw["$1"] ?? "xy").toUpperCase();
     if (!["XY", "XZ", "YZ"].includes(plane)) throw new KmlRuntimeError("KML_POLYGON", "plane must be xy, xz or yz", expr.line, expr.column);
+    const offset = kw["offset"] !== undefined ? num(kw["offset"], "sketch plane offset", expr) : 0;
     const sketchId = sanitizeFeatureId(`${symbol || "part"}__sk`);
     this.ensureIdAvailable(sketchId, expr);
     const existing = this.existing.get(sketchId);
+    const lineCount = closed ? points.length : points.length - 1;
     const model = {
       points: points.map(([x, y], i) => ({ id: `p${i}`, x, y })),
-      lines: points.map((_, i) => ({ id: `l${i}`, p1: `p${i}`, p2: `p${(i + 1) % points.length}` })),
+      lines: Array.from({ length: lineCount }, (_, i) => ({ id: `l${i}`, p1: `p${i}`, p2: `p${(i + 1) % points.length}` })),
       constraints: [],
     };
     if (!existing) {
-      await this.session.command(COMMAND.CreateSketch, { featureId: sketchId, planeKind: plane, model });
+      let supportRef: string | undefined;
+      if (offset !== 0) {
+        // Native datum planes are offset along their normal; this is the only
+        // placement KML exposes for sketches (no free 3D sketch origin yet).
+        supportRef = uniqueId(sketchId, "plane", this.usedIds);
+        await this.session.command(COMMAND.CreateDatumPlane, {
+          featureId: supportRef,
+          definition: { type: "offset", base: { type: "principal", planeKind: plane }, offsetMm: offset },
+        });
+        this.usedIds.add(supportRef);
+      }
+      await this.session.command(COMMAND.CreateSketch, {
+        featureId: sketchId, planeKind: supportRef ? "Datum" : plane, ...(supportRef ? { supportRef } : {}), model,
+      });
       this.usedIds.add(sketchId);
     } else if (existing.type !== "Sketch") {
       throw new KmlRuntimeError("KML_ID_CONFLICT", `${sketchId} exists as ${existing.type}`, expr.line, expr.column);
@@ -958,6 +984,14 @@ export class KmlRuntime {
       kind: "shape", symbol, baseFeatureId: sketchId, baseType: "Sketch", tip: sketchId,
       sketchId, labels: {}, features: [sketchId],
     };
+  }
+
+  private async createPolygon(symbol: string, expr: Extract<Expr, { kind: "call" }>, scope: Scope): Promise<ShapeValue> {
+    return this.createPlanarSketch(symbol, expr, scope, true);
+  }
+
+  private async createPolyline(symbol: string, expr: Extract<Expr, { kind: "call" }>, scope: Scope): Promise<ShapeValue> {
+    return this.createPlanarSketch(symbol, expr, scope, false);
   }
 
   private pendingSymbol(scope: Scope): string {
@@ -1722,7 +1756,7 @@ export class KmlRuntime {
   }
 }
 
-const SHAPE_CONSTRUCTORS = new Set(["box", "cylinder", "sphere", "polygon", "profile"]);
+const SHAPE_CONSTRUCTORS = new Set(["box", "cylinder", "sphere", "polygon", "profile", "polyline"]);
 const SHAPE_OPERATIONS = new Set([
   "extrude", "revolve", "union", "subtract", "intersect", "fillet", "chamfer", "shell",
   "hole", "holes", "mirror", "linear", "circular", "translate", "rotate", "place", "offset",

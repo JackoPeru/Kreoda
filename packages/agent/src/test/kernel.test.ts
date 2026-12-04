@@ -122,6 +122,50 @@ test("KML thread lowers to the native swept helical thread", async () => {
   }
 });
 
+test("KML surface loft, sweep, offset, trim and extend lower end-to-end", async () => {
+  const { w, dir } = tempWorkspace();
+  try {
+    await w.open();
+    const r = await w.evaluate(`kml 1
+units(mm)
+lower = polygon([(0,0),(20,0),(20,10),(0,10)])
+upper = polygon([(5,2),(15,2),(15,8),(5,8)], offset=20)
+loft = lower |> surface_loft(upper)
+assert valid(loft)
+assert area(loft) > 0
+assert near(bbox(loft)[5], 20, 0.01)
+profile = polygon([(0,0),(0,8),(5,8),(5,0)])
+path = polyline([(0,0),(0,20),(4,24)], plane=xz)
+swept = profile |> surface_sweep(path)
+assert valid(swept)
+assert area(swept) > 0
+assert near(bbox(swept)[5], 24, 0.05)
+flat = polygon([(0,0),(20,0),(20,10),(0,10)]) |> surface_extrude(d=10)
+grown = flat |> surface_offset(d=-2)
+assert valid(grown)
+assert area(grown) > area(flat)
+cyl = polyline([(10,0),(10,10)], plane=xz) |> surface_revolve(angle=360, axis=axis.z)
+cutter = polyline([(-20,5),(40,5)], plane=xz, offset=-10) |> surface_extrude(d=20)
+trimmed = cyl |> surface_trim(tool=cutter, keep=faces.all, uv=[0.5,0.2])
+assert valid(trimmed)
+assert area(trimmed) > 100
+assert area(trimmed) < 600
+plane = polyline([(0,0),(10,0)]) |> surface_extrude(d=20)
+extended = plane |> surface_extend(edge=edges.top, d=3)
+assert valid(extended)
+assert area(extended) > area(plane)
+`, { strict: true, save: true });
+    assert.equal(r.ok, true, JSON.stringify(r.error));
+    const snap = await w.refresh();
+    for (const type of ["SurfaceLoft", "SurfaceSweep", "SurfaceOffset", "SurfaceTrim", "SurfaceExtend"]) {
+      assert.ok(snap.features.some((f) => f.type === type), `missing ${type}`);
+    }
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("KML surface extrude and thicken flow through the native surface commands", async () => {
   const { w, dir } = tempWorkspace();
   try {

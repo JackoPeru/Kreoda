@@ -170,6 +170,13 @@ export async function resolveSelector(ctx: SelectorContext, selector: Selector):
   } else {
     if (names.has("vertical")) items = items.filter((e) => e.curveType !== "circle" && isParallel(e.axis, [0, 0, 1]));
     if (names.has("horizontal")) items = items.filter((e) => e.curveType !== "circle" && isPerpendicular(e.axis, [0, 0, 1]));
+    if (names.has("top") || names.has("bottom")) {
+      // A boundary loop edge is one entity; its bbox centre distinguishes the
+      // top/bottom rim from vertical seam edges.
+      const zs = items.map((e) => ((e.bboxMm?.[2] ?? 0) + (e.bboxMm?.[5] ?? 0)) / 2);
+      const target = names.has("top") ? Math.max(...zs) : Math.min(...zs);
+      items = items.filter((e) => Math.abs(((e.bboxMm?.[2] ?? 0) + (e.bboxMm?.[5] ?? 0)) / 2 - target) <= 1e-3);
+    }
     if (names.has("outer") || names.has("inner")) {
       let bbox: number[] | undefined;
       try {

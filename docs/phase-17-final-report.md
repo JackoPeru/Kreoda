@@ -13,7 +13,7 @@ Verification commit: `f4a5383`; earlier implementation commits include
 | Formal grammar | `docs/grammar/kml.ebnf` | delivered |
 | Constrained decoding grammar | `docs/grammar/kml.gbnf` | delivered |
 | Semantic selectors | `packages/agent/src/geometry/selectors.ts` | implemented |
-| Native visible-feature + thread commands | commands 65/66 in core protocol + 4 gtests | implemented |
+| Native visible-feature + thread commands | commands 65/66 in core protocol + 5 gtests | implemented |
 | MCP server | `packages/agent/src/mcp/server.ts`, 5 tools | implemented, protocol-tested |
 | CLI | `packages/agent/src/cli.ts`, `bin/kreoda.mjs` | implemented |
 | Validation | `packages/agent/src/quality/validate.ts` | implemented |
@@ -38,7 +38,7 @@ Verification commit: `f4a5383`; earlier implementation commits include
 
 ```
 node --test --test-concurrency=1 packages/agent/dist/test/
-tests 20 · pass 20 · fail 0
+tests 21 · pass 21 · fail 0
 ```
 
 Covers frame/mesh decoding, exact box volume, filleted/shelled enclosure,
@@ -122,7 +122,8 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
 - API surface: 5 MCP tools + CLI; no geometric command explosion.
 - Native protocol additions are append-only commands 65 `SetFeatureVisibility`
   and 66 `CreateThread`, protocolVersion unchanged. Visibility hides consumed
-  tools/instances; thread performs a swept triangular helical B-Rep sweep.
+  tools/instances; thread performs a swept helical B-Rep with a truncated 60° V
+  profile.
 - Desktop/Quest code was not replaced; managed contracts still pass.
 
 ## 4. Residual limits and open gates
@@ -135,18 +136,18 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
    Desktop, Codex and live Hermes were not installed/configured here.
 4. **Live Desktop/Quest co-editing from standalone MCP**: not implemented; the
    existing authenticated Hermes/session bridge remains the live path.
-5. **Helical threads**: native `thread(...)` now performs a true swept
-   triangular helical B-Rep sweep (truncated 60° V-profile); `threaded_rod` and
-   `threaded_hole` remain faster square-thread approximations. Internal and
-   external native swept threads are supported; ISO crest/root truncation and
-   tolerance classes are not modeled, so the full ISO-thread requirement is not
-   met.
+5. **Helical threads**: native `thread(...)` performs a swept helical B-Rep
+   with a truncated 60° V approximation, ISO-based depth approximations and
+   root/crest flats; a native section test verifies the crest advances one turn
+   per pitch. `threaded_rod`/`threaded_hole` remain faster square-thread helpers.
+   Exact flank-angle certification, tolerance classes and rounded roots remain
+   open, so the full ISO-thread requirement is not met.
 6. **KML surface operations**: `surface_extrude`, `surface_revolve`,
    `surface_loft`, `surface_sweep`, `surface_offset`, `surface_sew`,
    `surface_trim`, `surface_extend` and `surface_thicken` are now lowered to the
-   native surface commands. Surface extrude/thicken is covered by the AI-layer
-   test; the remaining surface calls are exposed but not all have dedicated
-   end-to-end tests.
+   native surface commands. Surface loft, sweep, offset, trim and extend have a
+   dedicated KML end-to-end test; extrude/thicken has its own; sew has native
+   tests but no dedicated KML test.
 7. **Forma head-to-head**: not run; no build/model credentials/budget parity.
 8. **Hardware**: physical Desktop/Quest acceptance remains as in prior reports.
 9. **Blueprint HLR**: raster-approximate, labelled on the sheet.
@@ -158,15 +159,6 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
 **GO** for the implemented headless AI layer and kernel reliability.
 
 **NO-GO** for the full mission acceptance, because live agent, Ubuntu, external
-clients/live collaboration and helical threads are unverified or unimplemented.
-The system is honest about those gaps: no synthetic results were produced.
-
-
-
-
-
-
-
-
-
-
+clients/live collaboration and certified ISO threads are unverified or still
+partial. The system is honest about those gaps: no synthetic results were
+produced.

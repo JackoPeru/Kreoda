@@ -57,7 +57,7 @@ Windows 11 x64 · OCCT 8.0.1 · Node 26.12.1 · Release core.
 | Pass rate | **100.0%** |
 | Holdout | **2/2** |
 | Total task time | 19.5 s |
-| Median task | 0.245 s |
+| Median task | 0.255 s |
 
 All 50 passed in this run. The suite was iterated during development (initial
 7/50 exposed real KML/geometry bugs: units mapping, tool-body visibility,
@@ -79,4 +79,3 @@ Same-model, same-prompt, same-budget head-to-head was **not run** (requires a
 Forma build and model credentials). Do not compare Kreoda's 50/50 kernel result
 to Forma's 12-model mesh-model agent benchmark; they measure different layers.
 See `docs/kreoda-vs-forma.md`.
-

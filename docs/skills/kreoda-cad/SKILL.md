@@ -67,9 +67,13 @@ export(body, "part.step")
 Surface pipeline: `profile |> surface_extrude(d=10) |> surface_thicken(t=2)`;
 also `surface_revolve`, `surface_loft(profile2,...)`, `surface_sweep(path)`,
 `surface_offset`, `surface_sew`, `surface_trim`, `surface_extend`.
+Sketch placement for loft/sweep: `polygon(..., offset=20)` or
+`polyline(..., plane=xz)`; sweep needs the profile plane to contain the path
+start and be perpendicular to its initial tangent. `faces.all` is valid when a
+surface has one face; `edges.top|bottom` disambiguate a boundary rim.
 
 Selectors: `faces.top|bottom|side|planar|cylindrical(d=)|parallel_to(axis.z)`,
-`edges.vertical|horizontal|outer|circular`, `holes(d=6)`.
+`edges.vertical|horizontal|outer|circular|top|bottom`, `holes(d=6)`.
 
 ## MCP calls
 
