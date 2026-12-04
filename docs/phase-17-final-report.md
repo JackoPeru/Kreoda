@@ -1,7 +1,7 @@
 # Phase 17 — final technical report
 
 Date: 2026-12-04 · Windows 11 x64 · OCCT 8.0.1 · Node 26.12.1 · .NET 10.0.404
-Verification commit: `d4623b2`; earlier implementation commits include
+Verification commit: `399050c`; earlier implementation commits include
 `bc7cf46`, `365760c`, `dd79312`, `158c766`, `d32d28d`.
 
 ## 1. What was delivered
