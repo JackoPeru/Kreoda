@@ -1,8 +1,8 @@
 # Phase 17 — acceptance gates (GO / NO-GO)
 
 Date: 2026-12-04. Host: Windows 11 x64, OCCT 8.0.1, Node 26.12.1, .NET 10.0.404.
-Implementation commits: `bc7cf46` + `365760c` (`adf2584` only ignores local
-benchmark output).
+Implementation commits: `bc7cf46` + `365760c` + `dd79312` (`adf2584` only
+ignores local benchmark output).
 A claim is listed as PASS only with a command/run in this session.
 
 ## Verified software gates
