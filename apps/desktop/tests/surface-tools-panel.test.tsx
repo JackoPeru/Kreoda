@@ -91,6 +91,35 @@ it.each(mappingCases)("maps the %s form to native parameters", async (operation,
   expect(mocks.execute).toHaveBeenCalledWith(operation, expected, { surfaceContext: context() });
 });
 
+it.each([
+  ["CreateSurfaceSew", "SurfaceSew", false, ["surface-a", "surface-b"], "Surface created."],
+  ["CreateSurfaceSew", "SurfaceSewnSolid", true, ["surface-a", "surface-b"], "Solid created."],
+  ["CreateSurfaceThicken", "SurfaceThicken", false, ["surface-a"], "Solid created."],
+])("shows %s confirmation for native %s result", async (operation, type, makeSolid, selectedIds, confirmation) => {
+  setup(selectedIds);
+  mocks.execute.mockResolvedValueOnce({ kind: "created", feature: { ...created, type } });
+  renderOpenPanel();
+  fireEvent.change(screen.getByTestId("surface-operation"), { target: { value: operation } });
+  if (makeSolid) fireEvent.click(screen.getByTestId("surface-make-solid"));
+  fireEvent.click(screen.getByTestId("surface-create"));
+
+  await waitFor(() => expect(screen.getByTestId("surface-status").textContent).toBe(confirmation));
+});
+
+it("keeps sewn-solid confirmation when native creation commits but refresh fails", async () => {
+  setup(["surface-a", "surface-b"]);
+  mocks.execute.mockResolvedValueOnce({
+    kind: "created", feature: { ...created, type: "SurfaceSewnSolid" }, refreshError: "mesh refresh failed",
+  });
+  renderOpenPanel();
+  fireEvent.change(screen.getByTestId("surface-operation"), { target: { value: "CreateSurfaceSew" } });
+  fireEvent.click(screen.getByTestId("surface-make-solid"));
+  fireEvent.click(screen.getByTestId("surface-create"));
+
+  await waitFor(() => expect(screen.getByTestId("surface-status").textContent).toBe("Solid created."));
+  expect(screen.getByTestId("surface-refresh-warning").textContent).toContain("mesh refresh failed");
+});
+
 it("offers healthy current surfaces, hidden surfaces, and supported direct instances only", async () => {
   useDocumentUiStore.getState().setFeatures([
     feature("surface-a"), feature("surface-hidden", "SurfaceExtrude", { bodyVisible: false }),

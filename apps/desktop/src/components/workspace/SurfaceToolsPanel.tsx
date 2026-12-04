@@ -543,6 +543,8 @@ export function SurfaceToolsPanel({ open, onClose, returnFocus }: {
     try {
       const result = await executeCommand(operation, params(), { surfaceContext: captured });
       if (result.kind !== "created" || !isCurrent(captured)) return;
+      const createdStatus = t(operation === "CreateSurfaceThicken" || result.feature.type === "SurfaceSewnSolid"
+        ? "surface.solidCreated" : "surface.created");
       if (operation === "CreateSurfaceTrim") {
         acquisitionToken.current++;
         setPointAcquisition(null);
@@ -556,10 +558,10 @@ export function SurfaceToolsPanel({ open, onClose, returnFocus }: {
       }
       if (result.refreshError) {
         setRefreshFailure({ context: captured, featureId: result.feature.featureId, message: result.refreshError });
-        if (relevant(token, captured)) setStatus(t(operation === "CreateSurfaceThicken" ? "surface.solidCreated" : "surface.created"));
+        if (relevant(token, captured)) setStatus(createdStatus);
       } else if (relevant(token, captured)) {
         setRefreshFailure(null);
-        setStatus(t(operation === "CreateSurfaceThicken" ? "surface.solidCreated" : "surface.created"));
+        setStatus(createdStatus);
         selectIfPresent(result.feature.featureId);
       }
     } catch (cause) {
