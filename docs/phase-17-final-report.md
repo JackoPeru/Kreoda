@@ -52,7 +52,7 @@ loop against a local mock endpoint.
 
 ```
 ctest --test-dir native/kreoda-core/build-tests -C Release -j 4
-100% tests passed out of 458 · 32.91 s
+100% tests passed out of 458 · 35.04 s
 ```
 
 Includes 2 FeatureVisibility tests, 6 Thread tests and the prior 450 OCCT suites.
