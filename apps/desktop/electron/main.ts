@@ -19,6 +19,7 @@ import { hostname } from "node:os";
 import { sessionInterfaces } from "./session-listener";
 import type { SessionConnectionStatus } from "./session-control-ui";
 import { FrameDecoder } from "@kreoda/protocol";
+import { handleSquirrelLifecycle } from "./squirrel-lifecycle";
 import {
   createInstallOnQuitHandler,
   checkFeed,
@@ -120,11 +121,19 @@ const registerIpc = (
     return handler(event, ...(args as never[]));
   });
 };
+const squirrelLifecycleHandled = handleSquirrelLifecycle({
+  platform: process.platform,
+  isPackaged: app.isPackaged,
+  argv: process.argv,
+  executablePath: process.execPath,
+  setAppUserModelId: (id) => app.setAppUserModelId(id),
+});
+
 // Normal desktop sessions own one native core, relay and UDP discovery socket.
 // E2E test profiles retain independent lifecycle and isolated endpoints.
-if (!backgroundTest && !app.requestSingleInstanceLock()) {
+if (!squirrelLifecycleHandled && !backgroundTest && !app.requestSingleInstanceLock()) {
   app.quit();
-} else if (!backgroundTest) {
+} else if (!squirrelLifecycleHandled && !backgroundTest) {
   app.on("second-instance", () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -209,7 +218,7 @@ async function initSidecar(): Promise<void> {
   }
 }
 
-if (backgroundTest || app.hasSingleInstanceLock()) app.whenReady().then(async () => {
+if (!squirrelLifecycleHandled && (backgroundTest || app.hasSingleInstanceLock())) app.whenReady().then(async () => {
   // The renderer needs only clipboard writes (copy pairing code); every
   // camera/microphone/notification/geolocation request is denied.
   const allowedPermissions = new Set(["clipboard-sanitized-write", "clipboard-write"]);
