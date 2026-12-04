@@ -69,6 +69,7 @@ export const COMMAND = {
   CreateBodyPattern: 63,
   CreateCircularBodyPattern: 64,
   SetFeatureVisibility: 65,
+  CreateThread: 66,
 } as const;
 
 export type CommandName = keyof typeof COMMAND;

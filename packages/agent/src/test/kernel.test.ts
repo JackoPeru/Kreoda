@@ -104,6 +104,24 @@ render(b, path="preview.png", views=["iso","front"], width=320, height=240)
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("KML thread lowers to the native swept helical thread", async () => {
+  const { w, dir } = tempWorkspace();
+  try {
+    await w.open();
+    const r = await w.evaluate("kml 1\nunits(mm)\nrod = cylinder(4.08, 6) |> thread(major=10, pitch=1.5, length=6)\nassert valid(rod)\n", { strict: true, save: true });
+    assert.equal(r.ok, true, JSON.stringify(r.error));
+    const snap = await w.refresh();
+    assert.ok(snap.features.some((f) => f.type === "Thread"));
+    const m = await w.inspect("bbox") as { bboxMm: number[] };
+    assert.ok((m.bboxMm[3]! - m.bboxMm[0]!) > 9);
+    const nut = await w.evaluate("kml 1\nunits(mm)\nblock = box(24,24,6) |> hole(d=10, at=(0,0))\nnut = block |> thread(major=10,pitch=1.5,length=6,internal=true,center=(12,12))\nassert valid(nut)\n", { strict: true, save: true });
+    assert.equal(nut.ok, true, JSON.stringify(nut.error));
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("KML surface extrude and thicken flow through the native surface commands", async () => {
   const { w, dir } = tempWorkspace();
   try {

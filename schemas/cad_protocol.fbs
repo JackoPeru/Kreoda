@@ -72,7 +72,8 @@ enum CommandType : ushort {
   CreateMirror,
   CreateBodyPattern,
   CreateCircularBodyPattern,
-  SetFeatureVisibility
+  SetFeatureVisibility,
+  CreateThread
 }
 
 enum StatusCode : byte {

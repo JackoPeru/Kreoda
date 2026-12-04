@@ -154,6 +154,7 @@ set(CORE_SOURCES
   src/features/pattern/circular_body_pattern.cpp
   src/features/fillet/fillet.cpp
   src/features/shell/shell.cpp
+  src/features/thread/thread.cpp
   src/topology/face_roles.cpp
   src/tessellation/box_tessellator.cpp
   src/tessellation/mesh.cpp

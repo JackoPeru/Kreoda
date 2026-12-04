@@ -67,6 +67,7 @@
 #include "features/surface/surface_trim_extend.h"
 #include "features/surface/face_thicken.h"
 #include "features/configurations/configurations.h"
+#include "features/thread/thread.h"
 #include "features/direct/offset_face.h"
 #include "features/direct/face_history.h"
 #include "features/sketch/sketch_commands.h"
@@ -2636,6 +2637,31 @@ static std::vector<uint8_t> handle_command_typed(const Json& requestJson) {
       ShapeRecord rec;
       ShapeStore::instance().get(featureId, &rec);
       return make_response(requestId, "ok", shape_body(rec));
+    }
+    case kCreateThread: {
+      const std::string featureId=json_string_field(requestJson,"featureId","");
+      const std::string targetId=json_string_field(requestJson,"targetId","");
+      double major=0,pitch=0,length=0,centerX=0,centerY=0;
+      if(!ShapeStore::ValidFeatureId(featureId)||!ShapeStore::ValidFeatureId(targetId)||
+         !requestJson.contains("majorDiameterMm")||
+         !finite_number(requestJson,"majorDiameterMm",&major)||
+         !requestJson.contains("pitchMm")||!finite_number(requestJson,"pitchMm",&pitch)||
+         !requestJson.contains("lengthMm")||!finite_number(requestJson,"lengthMm",&length)||
+         !finite_number(requestJson,"centerXMm",&centerX,0)||
+         !finite_number(requestJson,"centerYMm",&centerY,0))
+        return make_response(requestId,"error",error_body("BAD_PARAMS","thread needs valid ids and finite majorDiameterMm, pitchMm, lengthMm"));
+      bool internal=false;
+      if(requestJson.contains("internal")) {
+        if(!requestJson["internal"].is_boolean())
+          return make_response(requestId,"error",error_body("BAD_PARAMS","internal must be a boolean"));
+        internal=requestJson["internal"].get<bool>();
+      }
+      std::string error;
+      if(!CreateThreadFeature(featureId,targetId,major,pitch,length,internal,centerX,centerY,&error))
+        return make_response(requestId,"error",error_body("THREAD_FAILED",error));
+      ShapeRecord rec;
+      ShapeStore::instance().get(featureId,&rec);
+      return make_response(requestId,"ok",shape_body(rec));
     }
     case kDefineAssemblyConstraint: {
       const auto validId=[](const Json& value) {

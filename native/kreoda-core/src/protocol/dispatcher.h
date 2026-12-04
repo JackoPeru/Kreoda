@@ -101,7 +101,8 @@ enum CommandId {
   kCreateMirror = 62,
   kCreateBodyPattern = 63,
   kCreateCircularBodyPattern = 64,
-  kSetFeatureVisibility = 65
+  kSetFeatureVisibility = 65,
+  kCreateThread = 66
 };
 
 }  // namespace kreoda

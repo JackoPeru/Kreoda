@@ -42,9 +42,9 @@ and does not change the canonical B-Rep model.
 - **Renderer separation.** The headless renderer consumes the core's derived
   mesh and lives entirely in Node; the core never knows Three.js/PNG/SVG.
 - **Desktop/Quest compatibility.** No Desktop/Quest source was replaced. The
-  only core protocol addition is command 65 `SetFeatureVisibility` (append-only,
-  protocolVersion still 1), used to hide consumed boolean tools/instances from
-  export and headless display; Desktop ignores unknown feature metadata.
+  core protocol additions are append-only commands 65 `SetFeatureVisibility`
+  (hide consumed tools/instances) and 66 `CreateThread` (native swept helical
+  thread); protocolVersion stays 1 and Desktop ignores unknown metadata.
 
 ## New components
 
@@ -111,10 +111,11 @@ is printed on the sheet.
 - No live LLM benchmark was run because no endpoint/credentials were available.
 - The Linux/Ubuntu build was not executed because this host has no WSL distro or
   Docker; source/build instructions are provided and the gate remains open.
-- External and internal threads are declared square-thread approximations from
-  B-Rep ribs; exact ISO/metric V-thread surfaces are not implemented.
-- Surface loft/sweep/offset are native core features but are not all exposed
-  through KML 1 yet.
+- `thread(...)` performs a native swept triangular helical B-Rep sweep (sharp
+  60° V); `threaded_rod`/`threaded_hole` are faster square-thread helpers. ISO
+  crest/root truncation and tolerance classes are not modeled.
+- Surface extrude/revolve/loft/sweep/offset/sew/trim/extend/thicken are exposed
+  in KML 1; only surface extrude+thicken has a dedicated end-to-end test.
 - The standalone MCP owns a headless document; live Desktop/Quest co-editing
   continues to use the existing authenticated session bridge.
 

@@ -13,7 +13,7 @@ adds `.gitignore` for local benchmark output; docs commits follow.
 | Formal grammar | `docs/grammar/kml.ebnf` | delivered |
 | Constrained decoding grammar | `docs/grammar/kml.gbnf` | delivered |
 | Semantic selectors | `packages/agent/src/geometry/selectors.ts` | implemented |
-| Native visible-feature command | command 65 in core protocol + 2 gtests | implemented |
+| Native visible-feature + thread commands | commands 65/66 in core protocol + 4 gtests | implemented |
 | MCP server | `packages/agent/src/mcp/server.ts`, 5 tools | implemented, protocol-tested |
 | CLI | `packages/agent/src/cli.ts`, `bin/kreoda.mjs` | implemented |
 | Validation | `packages/agent/src/quality/validate.ts` | implemented |
@@ -38,7 +38,7 @@ adds `.gitignore` for local benchmark output; docs commits follow.
 
 ```
 node --test --test-concurrency=1 packages/agent/dist/test/
-tests 19 · pass 19 · fail 0
+tests 20 · pass 20 · fail 0
 ```
 
 Covers frame/mesh decoding, exact box volume, filleted/shelled enclosure,
@@ -120,9 +120,9 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
 - Incremental edits use native parameter rebuild and stable persistent IDs.
 - Selectors are semantic/persistent, not indices.
 - API surface: 5 MCP tools + CLI; no geometric command explosion.
-- The only native protocol change is append-only command 65
-  `SetFeatureVisibility`, protocolVersion unchanged. It hides consumed boolean
-  tools/instances from headless display/export and does not alter geometry.
+- Native protocol additions are append-only commands 65 `SetFeatureVisibility`
+  and 66 `CreateThread`, protocolVersion unchanged. Visibility hides consumed
+  tools/instances; thread performs a swept triangular helical B-Rep sweep.
 - Desktop/Quest code was not replaced; managed contracts still pass.
 
 ## 4. Residual limits and open gates
@@ -135,10 +135,12 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
    Desktop, Codex and live Hermes were not installed/configured here.
 4. **Live Desktop/Quest co-editing from standalone MCP**: not implemented; the
    existing authenticated Hermes/session bridge remains the live path.
-5. **Helical threads**: external `threaded_rod` and internal `threaded_hole`
-   are declared **square-thread approximations** built from real B-Rep ribs;
-   they are not ISO/metric V-thread surfaces. The full exact-thread requirement
-   is not met, but both external and internal thread geometry exist.
+5. **Helical threads**: native `thread(...)` now performs a true swept
+   triangular helical B-Rep sweep (sharp 60° V-profile); `threaded_rod` and
+   `threaded_hole` remain faster square-thread approximations. Internal and
+   external native swept threads are supported; ISO crest/root truncation and
+   tolerance classes are not modeled, so the full ISO-thread requirement is not
+   met.
 6. **KML surface operations**: `surface_extrude`, `surface_revolve`,
    `surface_loft`, `surface_sweep`, `surface_offset`, `surface_sew`,
    `surface_trim`, `surface_extend` and `surface_thicken` are now lowered to the
@@ -158,6 +160,7 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
 **NO-GO** for the full mission acceptance, because live agent, Ubuntu, external
 clients/live collaboration and helical threads are unverified or unimplemented.
 The system is honest about those gaps: no synthetic results were produced.
+
 
 
 

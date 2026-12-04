@@ -73,6 +73,7 @@ public enum CommandType : ushort
   CreateBodyPattern = 63,
   CreateCircularBodyPattern = 64,
   SetFeatureVisibility = 65,
+  CreateThread = 66,
 };
 
 

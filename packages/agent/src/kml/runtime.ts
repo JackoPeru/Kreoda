@@ -1167,6 +1167,22 @@ export class KmlRuntime {
         await this.hideConsumed(input.tip);
         return result;
       }
+      case "thread": {
+        const major = num(kwargs["major"] ?? kwargs["diameter"] ?? kwargs["d"] ?? kwargs["$0"], "thread major diameter", call);
+        const pitch = num(kwargs["pitch"] ?? kwargs["p"] ?? kwargs["$1"], "thread pitch", call);
+        const length = num(kwargs["length"] ?? kwargs["l"] ?? kwargs["$2"], "thread length", call);
+        const internal = truthy(kwargs["internal"] ?? false);
+        const center = kwargs["center"];
+        const cx = Array.isArray(center) ? num(center[0], "thread center x", call) : 0;
+        const cy = Array.isArray(center) ? num(center[1], "thread center y", call) : 0;
+        const result = await this.createOp(input, label, "Thread", featureId, call, () =>
+          this.session.command(COMMAND.CreateThread, {
+            featureId, targetId: input.tip, majorDiameterMm: major, pitchMm: pitch,
+            lengthMm: length, internal, centerXMm: cx, centerYMm: cy,
+          }), finish, `Thread:${major}:${pitch}:${length}:${internal}`, { majorDiameterMm: major, pitchMm: pitch, lengthMm: length }, { surface: false, sketchId: undefined });
+        await this.hideConsumed(input.tip);
+        return result;
+      }
       case "surface_extrude": {
         if (!input.sketchId) throw new KmlRuntimeError("KML_OP", "surface_extrude needs a polygon/profile", call.line, call.column);
         const d = num(kwargs["distance"] ?? kwargs["d"] ?? kwargs["$0"], "surface extrude distance", call);
@@ -1711,7 +1727,7 @@ const SHAPE_OPERATIONS = new Set([
   "extrude", "revolve", "union", "subtract", "intersect", "fillet", "chamfer", "shell",
   "hole", "holes", "mirror", "linear", "circular", "translate", "rotate", "place", "offset",
   "surface_extrude", "surface_revolve", "surface_loft", "surface_sweep", "surface_offset",
-  "surface_thicken", "surface_sew", "surface_trim", "surface_extend",
+  "surface_thicken", "surface_sew", "surface_trim", "surface_extend", "thread",
 ]);
 const ASSERT_FUNCTIONS = new Set([
   "valid", "volume", "area", "mass", "bbox", "width", "height", "depth", "dx", "dy", "dz",

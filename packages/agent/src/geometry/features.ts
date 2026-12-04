@@ -29,6 +29,7 @@ export const PARAM_SLOTS: Record<string, string[]> = {
   Instance: ["txMm", "tyMm", "tzMm", "rxDeg", "ryDeg", "rzDeg"],
   BodyPattern: ["count", "spacingMm"],
   CircularBodyPattern: ["count", "angleDeg"],
+  Thread: ["majorDiameterMm", "pitchMm", "lengthMm", "internal"],
 };
 
 export function paramsRecord(feature: FeatureSummary): Record<string, number> {

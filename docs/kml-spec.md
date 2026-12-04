@@ -114,6 +114,7 @@ KML is **Z-up**: width is X, depth is Y, height is Z.
 | `surface_trim(tool=, keep=faces, uv=[u,v])` | CreateSurfaceTrim | keep a face region |
 | `surface_extend(edge=edges.outer, d=)` | CreateSurfaceExtend | extend one boundary edge |
 | `surface_thicken(t=)` | CreateSurfaceThicken | surface -> solid |
+| `thread(major=, pitch=, length=, internal=false, center=)` | CreateThread | native swept triangular helical B-Rep; sharp-V profile, not ISO-truncated |
 | `offset(...)` | not exposed as a generic solid offset | use surface_offset/surface_thicken or shell |
 
 Optional `@label` binds the resulting feature so later statements and edit-only
@@ -224,13 +225,17 @@ operations, not static models:
 - `bearing_seat(od, id, width, plate=, thickness=)` — pocket + through bore.
 - `snap_hook(length, base=, height=, hook=, thickness=)` — box-built cantilever.
 - `hinge(length=, width=, plate=, barrel=, pin=)` — knuckle leaf + pin bore.
-- `threaded_rod(diameter, pitch, length, minor=, segments=)` — external
+- `threaded_rod(diameter, pitch, length, minor=, segments=)` — fast external
   **square-thread approximation** built from a minor-diameter B-Rep cylinder
   fused with stepped helical ribs.
 - `threaded_hole(diameter, pitch, depth, block=, minor=, segments=)` /
   `threaded_nut(...)` — internal square-thread approximation in a nut block
   (major-diameter bore + stepped helical rib fused into the wall). Flanks are
   faceted per segment and are **not** an ISO/metric V-thread surface.
+- `thread(major=, pitch=, length=, internal=false, center=(x,y))` — native
+  swept triangular helical B-Rep (sharp 60° V-profile, no ISO truncation).
+  Applied to a minor-diameter cylinder or, with `internal=true`, to a block
+  with a major-diameter bore.
 
 ## Error model
 
@@ -253,5 +258,7 @@ available, and suggested corrections. Error codes include:
 - Hidden-line removal in SVG blueprints is raster-approximate and labelled.
 - Gear flanks and symmetry are approximations and are labelled as such by the
   runtime warnings.
-- External and internal threads are real B-Rep square-thread approximations with
-  stepped flanks; exact ISO/metric V-thread surfaces are not implemented.
+- `thread(...)` is a native swept triangular helical B-Rep with a sharp 60°
+  V-profile; ISO crest/root truncation and tolerance classes are not modeled.
+  The generator helpers `threaded_rod`/`threaded_hole` are faster stepped
+  square-thread approximations.

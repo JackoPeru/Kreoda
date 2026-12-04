@@ -24,6 +24,7 @@ add_executable(kreoda-core-tests
   test_session11.cpp
   test_session_geometry.cpp
   test_feature_visibility.cpp
+  test_thread.cpp
   test_sketch.cpp
   test_sketch_projection.cpp
   ../src/model/geometry_availability.cpp
@@ -87,6 +88,7 @@ add_executable(kreoda-core-tests
   ../src/features/pattern/circular_body_pattern.cpp
   ../src/features/fillet/fillet.cpp
   ../src/features/shell/shell.cpp
+  ../src/features/thread/thread.cpp
   ../src/topology/face_roles.cpp
   ../src/tessellation/box_tessellator.cpp
   ../src/tessellation/mesh.cpp

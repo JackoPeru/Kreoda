@@ -203,11 +203,12 @@ enum CommandType : uint16_t {
   CommandType_CreateBodyPattern = 63,
   CommandType_CreateCircularBodyPattern = 64,
   CommandType_SetFeatureVisibility = 65,
+  CommandType_CreateThread = 66,
   CommandType_MIN = CommandType_None,
-  CommandType_MAX = CommandType_SetFeatureVisibility
+  CommandType_MAX = CommandType_CreateThread
 };
 
-inline const CommandType (&EnumValuesCommandType())[66] {
+inline const CommandType (&EnumValuesCommandType())[67] {
   static const CommandType values[] = {
     CommandType_None,
     CommandType_GetCoreInfo,
@@ -274,13 +275,14 @@ inline const CommandType (&EnumValuesCommandType())[66] {
     CommandType_CreateMirror,
     CommandType_CreateBodyPattern,
     CommandType_CreateCircularBodyPattern,
-    CommandType_SetFeatureVisibility
+    CommandType_SetFeatureVisibility,
+    CommandType_CreateThread
   };
   return values;
 }
 
 inline const char * const *EnumNamesCommandType() {
-  static const char * const names[67] = {
+  static const char * const names[68] = {
     "None",
     "GetCoreInfo",
     "CreateDocument",
@@ -347,13 +349,14 @@ inline const char * const *EnumNamesCommandType() {
     "CreateBodyPattern",
     "CreateCircularBodyPattern",
     "SetFeatureVisibility",
+    "CreateThread",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameCommandType(CommandType e) {
-  if (::flatbuffers::IsOutRange(e, CommandType_None, CommandType_SetFeatureVisibility)) return "";
+  if (::flatbuffers::IsOutRange(e, CommandType_None, CommandType_CreateThread)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesCommandType()[index];
 }

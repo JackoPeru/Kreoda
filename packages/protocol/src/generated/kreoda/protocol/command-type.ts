@@ -68,5 +68,6 @@ export enum CommandType {
   CreateMirror = 62,
   CreateBodyPattern = 63,
   CreateCircularBodyPattern = 64,
-  SetFeatureVisibility = 65
+  SetFeatureVisibility = 65,
+  CreateThread = 66
 }
