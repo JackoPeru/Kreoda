@@ -37,7 +37,7 @@ A claim is listed as PASS only with a command/run in this session.
 | 19 | Ubuntu Server headless run | No WSL distro and no Docker on this host | Linux source build instructions provided; gate open |
 | 20 | External GUI MCP clients (Claude Code/Desktop, Codex, Hermes live) | Not installed/configured in this environment | raw MCP protocol harness passes; client-specific acceptance open |
 | 21 | Live Desktop/Quest co-editing with headless MCP | Standalone server owns a different document by design; live bridge is the existing authenticated Hermes/session path | No simultaneous live-session claim |
-| 22 | Real helical threads | External square-thread approximation implemented from B-Rep ribs; internal threads not implemented | Thread requirement **partially met** |
+| 22 | Real helical threads | External + internal square-thread approximations implemented from B-Rep ribs; exact ISO V-thread not implemented | Thread requirement **partially met** |
 | 23 | Full KML coverage of surface loft/sweep/offset | Native features exist (CTest) but are not all lowered in KML 1 | Partial; documented |
 | 24 | Physical Desktop/Quest interaction | Hardware/headset not part of this run | Unchanged from prior phases |
 | 25 | Forma same-model head-to-head | Requires building Forma + identical model credentials/budgets | Not claimed |

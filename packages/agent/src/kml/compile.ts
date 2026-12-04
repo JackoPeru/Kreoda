@@ -37,7 +37,7 @@ const METRICS = new Set([
   "diameter", "hole_count", "holes_count", "symmetry", "count", "near", "greater", "less",
 ]);
 const SCALARS = new Set(["min", "max", "abs", "round", "floor", "ceil", "sqrt", "sin", "cos", "tan", "rad", "deg", "pow", "str", "len"]);
-const GENERATORS = new Set(["gear", "dovetail", "snap_fit", "snap_hook", "hinge", "bearing_seat", "threaded_hole", "threaded_rod"]);
+const GENERATORS = new Set(["gear", "dovetail", "snap_fit", "snap_hook", "hinge", "bearing_seat", "threaded_hole", "threaded_rod", "threaded_nut"]);
 const FACE_TERMS = new Set(["top", "bottom", "side", "planar", "cylindrical", "spherical", "conical", "toric"]);
 const EDGE_TERMS = new Set(["vertical", "horizontal", "outer", "inner", "circular", "linear", "all"]);
 const EXPORT_FORMATS = new Set(["icad", "step", "stp", "stl", "3mf", "obj", "gltf", "glb"]);

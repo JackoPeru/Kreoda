@@ -104,7 +104,7 @@ render(b, path="preview.png", views=["iso","front"], width=320, height=240)
   rmSync(dir, { recursive: true, force: true });
 });
 
-test("approximate square thread is real B-Rep geometry", async () => {
+test("approximate external and internal square threads are real B-Rep geometry", async () => {
   const { w, dir } = tempWorkspace();
   try {
     await w.open();
@@ -114,6 +114,8 @@ test("approximate square thread is real B-Rep geometry", async () => {
     assert.equal(v.geometryValid, true);
     const m = await w.inspect("bbox") as { bboxMm: number[] };
     assert.ok(Math.abs((m.bboxMm[3]! - m.bboxMm[0]!) - 10) < 0.05);
+    const nut = await w.evaluate("kml 1\nunits(mm)\nn = threaded_hole(d=10, pitch=1.5, depth=3, block=20, segments=8)\nassert valid(n)\nassert near(width(n), 20mm, 0.05)\n", { strict: true, save: true });
+    assert.equal(nut.ok, true, JSON.stringify(nut.error));
   } finally {
     await w.close();
     rmSync(dir, { recursive: true, force: true });

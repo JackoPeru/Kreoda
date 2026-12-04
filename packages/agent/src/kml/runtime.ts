@@ -801,12 +801,60 @@ export class KmlRuntime {
       this.warnings.push("threaded_rod: square-thread approximation built from B-Rep boxes; flanks are stepped, not an ISO thread surface");
       return this.finishGenerated(symbol, tip, "Boolean", features);
     }
-    if (name === "threaded_hole") {
-      throw new KmlRuntimeError(
-        "KML_THREAD_INTERNAL_UNSUPPORTED",
-        "internal helical threads are not implemented; use a tap-drill hole() plus a thread note, or threaded_rod for an approximate external square thread",
-        at.line, at.column,
-      );
+    if (name === "threaded_hole" || name === "threaded_nut") {
+      // Approximate internal square thread in a nut: bore the major diameter,
+      // then fuse a stepped helical rib into the bore wall. The rib reaches
+      // from the minor radius into the wall; flanks remain stepped.
+      const major = num(kw["diameter"] ?? kw["d"] ?? kw["major"] ?? kw["$0"], "thread major diameter", at);
+      const pitch = num(kw["pitch"] ?? kw["p"] ?? kw["$1"], "thread pitch", at);
+      const depth = num(kw["depth"] ?? kw["t"] ?? kw["$2"], "thread depth", at);
+      const block = kw["block"] !== undefined ? num(kw["block"], "thread nut block", at) : major * 2;
+      const segmentsPerTurn = Math.max(6, Math.min(16, Math.trunc(num(kw["segments"] ?? 8, "thread segments", at))));
+      const minor = kw["minor"] !== undefined ? num(kw["minor"], "thread minor diameter", at) : Math.max(0.5, major - 1.08 * pitch);
+      if (!(major > minor && minor > 0 && pitch > 0 && depth > 0 && block > major)) throw new KmlRuntimeError("KML_THREAD", "threaded_hole needs block > major > minor > 0", at.line, at.column);
+      const turns = Math.min(12, Math.floor(depth / pitch));
+      if (turns < 1) throw new KmlRuntimeError("KML_THREAD", "threaded_hole depth must cover one pitch", at.line, at.column);
+      const body = await this.createBase(symbol, "Box", { widthMm: block, heightMm: block, depthMm: depth }, at);
+      const faces = await this.session.query<{ faces: EntitySummary[] }>("findFaces", { featureId: body.tip, surfaceType: "plane" });
+      const top = faces.faces.filter((f) => isParallelArray(f.normal, [0, 0, 1])).sort((a, b) => (b.centroidMm?.[2] ?? 0) - (a.centroidMm?.[2] ?? 0))[0];
+      if (!top) throw new KmlRuntimeError("KML_THREAD", "threaded_hole top face not found", at.line, at.column);
+      const frame = await faceFrameExtents(this.session, body.tip, top.persistentId);
+      const bore = uniqueId(symbol, "bore", this.usedIds);
+      await this.session.command(COMMAND.CreateHole, {
+        featureId: bore, targetId: body.tip, faceRole: top.role,
+        xMm: frame.centerX, yMm: frame.centerY, diameterMm: major,
+        depthMode: "throughAll", depthMm: 0,
+      });
+      const width = (major - minor) / 2 + 0.1;
+      const radiusMid = major / 2 - width / 2;
+      const chord = (2 * Math.PI * (minor / 2 + (major - minor) / 4) * 1.15) / segmentsPerTurn;
+      let tip = bore;
+      const features = [body.tip, bore];
+      for (let i = 0; i < turns * segmentsPerTurn; i++) {
+        const angle = (2 * Math.PI * i) / segmentsPerTurn;
+        const z = (pitch * i) / segmentsPerTurn;
+        if (z > depth - pitch / 2) break;
+        const tooth = uniqueId(symbol, `tooth${i}`, this.usedIds);
+        await this.session.command(COMMAND.CreateBox, { featureId: tooth, widthMm: chord, heightMm: width, depthMm: pitch / 2 });
+        const phi = angle + Math.PI / 2;
+        const rotatedHalfX = Math.cos(phi) * (chord / 2) - Math.sin(phi) * (width / 2);
+        const rotatedHalfY = Math.sin(phi) * (chord / 2) + Math.cos(phi) * (width / 2);
+        const placed = uniqueId(symbol, `toothAt${i}`, this.usedIds);
+        await this.session.command(COMMAND.CreateInstance, {
+          featureId: placed, targetId: tooth,
+          txMm: frame.centerX + radiusMid * Math.cos(angle) - rotatedHalfX,
+          tyMm: frame.centerY + radiusMid * Math.sin(angle) - rotatedHalfY,
+          tzMm: z,
+          rzDeg: (phi * 180) / Math.PI,
+        });
+        const fused = uniqueId(symbol, `thread${i}`, this.usedIds);
+        await this.session.command(COMMAND.CreateBoolean, { featureId: fused, op: "fuse", targetId: tip, toolId: placed });
+        await this.hideConsumed(placed);
+        tip = fused;
+        features.push(fused);
+      }
+      this.warnings.push("threaded_hole: internal square-thread approximation; stepped flanks, not an ISO V-thread");
+      return this.finishGenerated(symbol, tip, "Boolean", features);
     }
     throw new KmlRuntimeError("KML_GENERATOR", `unknown generator ${name}`, at.line, at.column);
   }
@@ -1560,6 +1608,7 @@ const ASSERT_FUNCTIONS = new Set([
 ]);
 const GENERATORS = new Set([
   "gear", "dovetail", "snap_fit", "snap_hook", "hinge", "bearing_seat", "threaded_hole", "threaded_rod",
+  "threaded_nut",
 ]);
 
 const SCALAR_FUNCTIONS: Record<string, (args: Value[], at: Expr) => Value> = {
@@ -1585,6 +1634,14 @@ const SCALAR_FUNCTIONS: Record<string, (args: Value[], at: Expr) => Value> = {
  * failing a real dimensional error. Use near(a,b,tol) for explicit limits. */
 function numericTolerance(a: number, b: number): number {
   return Math.max(1e-9, 1e-9 * Math.max(Math.abs(a), Math.abs(b)));
+}
+
+function isParallelArray(a: readonly number[] | undefined, b: readonly number[], tol = 1e-3): boolean {
+  if (!a) return false;
+  const ma = Math.hypot(a[0] ?? 0, a[1] ?? 0, a[2] ?? 0);
+  const mb = Math.hypot(b[0] ?? 0, b[1] ?? 0, b[2] ?? 0);
+  if (ma === 0 || mb === 0) return false;
+  return Math.abs((a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!) / (ma * mb)) >= 1 - tol;
 }
 
 function num(v: Value | undefined, what: string, at: { line: number; column: number }): number {

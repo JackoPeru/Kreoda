@@ -35,6 +35,6 @@ node bin/kreoda.mjs render /tmp/enclosure.icad --out /tmp/blueprint.svg --bluepr
 node bin/kreoda.mjs mcp --project /tmp/enclosure.icad --workdir /tmp
 ```
 
-Limits: external threads are a declared square-thread approximation; internal
-threads are not implemented; gear flanks are a declared trapezoidal
-approximation; blueprint HLR is raster-approximate.
+Limits: external/internal threads are declared square-thread approximations
+(not ISO V-threads); gear flanks are a declared trapezoidal approximation;
+blueprint HLR is raster-approximate.

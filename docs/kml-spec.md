@@ -202,9 +202,11 @@ operations, not static models:
 - `hinge(length=, width=, plate=, barrel=, pin=)` — knuckle leaf + pin bore.
 - `threaded_rod(diameter, pitch, length, minor=, segments=)` — external
   **square-thread approximation** built from a minor-diameter B-Rep cylinder
-  fused with stepped helical ribs. The flanks are faceted per segment and are
-  **not** an ISO/metric V-thread surface. `threaded_hole` is not implemented and
-  fails with `KML_THREAD_INTERNAL_UNSUPPORTED`.
+  fused with stepped helical ribs.
+- `threaded_hole(diameter, pitch, depth, block=, minor=, segments=)` /
+  `threaded_nut(...)` — internal square-thread approximation in a nut block
+  (major-diameter bore + stepped helical rib fused into the wall). Flanks are
+  faceted per segment and are **not** an ISO/metric V-thread surface.
 
 ## Error model
 
@@ -215,7 +217,7 @@ available, and suggested corrections. Error codes include:
 `KML_PARSE`, `KML_LEX`, `KML_UNIT`, `KML_TYPE`, `KML_UNDEFINED`,
 `KML_SELECTOR_EMPTY`, `KML_SELECTOR_AMBIGUOUS`, `KML_ID_CONFLICT`,
 `KML_REBUILD_REQUIRED`, `KML_ASSERT_FAILED`, `KML_PATH`, `KML_LIMIT`,
-`KML_THREAD_INTERNAL_UNSUPPORTED`; core codes such as `FILLET_FAILED`,
+`KML_THREAD`; core codes such as `FILLET_FAILED`,
 `SHELL_FAILED`, `HOLE_FAILED`, `BOOLEAN_FAILED` are passed through.
 
 ## Limits
@@ -227,5 +229,5 @@ available, and suggested corrections. Error codes include:
 - Hidden-line removal in SVG blueprints is raster-approximate and labelled.
 - Gear flanks and symmetry are approximations and are labelled as such by the
   runtime warnings.
-- External threads are square-thread approximations; internal threads and exact
-  ISO/metric V-threads are not implemented.
+- External and internal threads are real B-Rep square-thread approximations with
+  stepped flanks; exact ISO/metric V-thread surfaces are not implemented.

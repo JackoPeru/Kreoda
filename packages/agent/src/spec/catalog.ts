@@ -53,7 +53,7 @@ bearing_seat(od,id,width,plate=,thickness=): cylindrical pocket + through bore (
 dovetail(width,height,depth,neck=): block with trapezoidal cutter.
 snap_hook(length,base=,height=,hook=,thickness=): cantilever profile; no strain simulation.
 hinge(length=,width=,plate=,barrel=,pin=): knuckle leaf with pin bore; pair with a mirrored leaf.
-threaded_rod(diameter,pitch,length,minor=,segments=) is an external square-thread approximation built from real B-Rep ribs; internal threaded_hole is not implemented.`,
+threaded_rod(diameter,pitch,length,...) and threaded_hole(diameter,pitch,depth,block=,...) are external/internal square-thread approximations built from real B-Rep ribs (stepped flanks, not ISO V-threads).`,
   workflow: `AGENT WORKFLOW
 1 model: send one KML program with all operations, asserts, and optional render/export. Atomic.
 2 inspect: query only the scope you need (summary, faces, thickness, interference). Prefer semantic selectors.
@@ -61,7 +61,7 @@ threaded_rod(diameter,pitch,length,minor=,segments=) is an external square-threa
 4 Re-run mandatory assertions; only a committed revision is success.
 5 export with verification; render only when a human or multimodal model needs it.`,
   limits: `HONEST LIMITS
-- External threads are a declared square-thread approximation; internal threads and exact ISO V-threads are not implemented. Gear flanks are a declared trapezoidal approximation.
+- External/internal threads are declared square-thread approximations with stepped flanks; exact ISO V-threads are not implemented. Gear flanks are a declared trapezoidal approximation.
 - Hidden-line removal in blueprints is raster-approximate.
 - Overhang/bridge/stability checks are heuristics; the slicer remains authoritative.
 - Standalone MCP owns one headless document; live Desktop/Quest co-editing uses the existing authenticated session bridge, not this process.

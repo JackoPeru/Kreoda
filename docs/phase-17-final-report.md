@@ -134,10 +134,10 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
    Desktop, Codex and live Hermes were not installed/configured here.
 4. **Live Desktop/Quest co-editing from standalone MCP**: not implemented; the
    existing authenticated Hermes/session bridge remains the live path.
-5. **Helical threads**: external `threaded_rod` is a declared **square-thread
-   approximation** built from real B-Rep ribs; it is not an ISO/metric V-thread.
-   Internal `threaded_hole` is not implemented and fails explicitly. The full
-   thread requirement is not met.
+5. **Helical threads**: external `threaded_rod` and internal `threaded_hole`
+   are declared **square-thread approximations** built from real B-Rep ribs;
+   they are not ISO/metric V-thread surfaces. The full exact-thread requirement
+   is not met, but both external and internal thread geometry exist.
 6. **KML surface operations**: native loft/sweep/offset/trim exist and pass
    native tests, but KML 1 exposes only the solid subset.
 7. **Forma head-to-head**: not run; no build/model credentials/budget parity.
