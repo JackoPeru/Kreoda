@@ -1,6 +1,7 @@
 # Phase 17 — final technical report
 
 Date: 2026-12-04 · Windows 11 x64 · OCCT 8.0.1 · Node 26.12.1 · .NET 10.0.404
+Commit: `bc7cf46` (implementation); `adf2584` only adds `.gitignore` for local benchmark output.
 
 ## 1. What was delivered
 
