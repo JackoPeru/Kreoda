@@ -111,7 +111,8 @@ is printed on the sheet.
 - No live LLM benchmark was run because no endpoint/credentials were available.
 - The Linux/Ubuntu build was not executed because this host has no WSL distro or
   Docker; source/build instructions are provided and the gate remains open.
-- Helical threads are not implemented as geometry; the runtime fails explicitly.
+- External threads are a declared square-thread approximation from B-Rep ribs;
+  internal threads are not implemented and fail explicitly.
 - Surface loft/sweep/offset are native core features but are not all exposed
   through KML 1 yet.
 - The standalone MCP owns a headless document; live Desktop/Quest co-editing

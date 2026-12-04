@@ -70,11 +70,11 @@ equivalence claimed.
 
 ## Honest limits
 
-Helical threads are not implemented; `threaded_hole` fails explicitly. Surface
-loft/sweep/offset are not all exposed in KML 1. Standalone MCP is a headless
-session, not the live Desktop/Quest session bridge. Blueprint HLR is
-raster-approximate. Overhang/bridge/stability are heuristics; mass with infill is
-not modelled.
+External `threaded_rod` is a declared square-thread approximation from real
+B-Rep ribs; internal threads are not implemented. Surface loft/sweep/offset are
+not all exposed in KML 1. Standalone MCP is a headless session, not the live
+Desktop/Quest session bridge. Blueprint HLR is raster-approximate.
+Overhang/bridge/stability are heuristics; mass with infill is not modelled.
 
 
 
