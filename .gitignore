@@ -72,3 +72,6 @@ clients/quest-unity/Assets/Plugins/Kreoda.Managed/
 
 # Headless KML state is per-project local data
 *.kmlstate.json
+
+# Local benchmark output
+bench-results/
