@@ -2,6 +2,7 @@
 // Security: contextIsolation true, sandbox true, no Node in renderer (§48).
 
 import { app, BrowserWindow, dialog, ipcMain, session, shell } from "electron";
+import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -19,9 +20,16 @@ import { sessionInterfaces } from "./session-listener";
 import type { SessionConnectionStatus } from "./session-control-ui";
 import { FrameDecoder } from "@kreoda/protocol";
 import {
+  createInstallOnQuitHandler,
   checkFeed,
   downloadPinned,
+  isOfficialReleaseInstallerUrl,
+  resolveUpdateConfig,
+  shouldAutoCheckUpdates,
   verifyManifest,
+  verifyPinnedInstaller,
+  type UpdateManifest,
+  type UpdateRuntimeConfig,
 } from "./updater";
 
 let mainWindow: BrowserWindow | null = null;
@@ -31,6 +39,44 @@ let sidecar: SidecarManager | null = null;
 let sessionRelay: SessionRelay | null = null;
 let privateVoiceStartup: PrivateVoiceStartup | undefined;
 let automaticSession: AutomaticSessionHost | null = null;
+
+function launchInstaller(filePath: string): Promise<void> {
+  if (process.platform !== "win32") {
+    return Promise.reject(new Error("Windows installer launch is only supported on Windows"));
+  }
+  return new Promise((resolve, reject) => {
+    const child = spawn(filePath, [], {
+      detached: true,
+      shell: false,
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    child.once("error", reject);
+    child.once("spawn", () => {
+      child.unref();
+      resolve();
+    });
+  });
+}
+
+const installOnQuit = createInstallOnQuitHandler({
+  platform: process.platform,
+  verify: (installer) => verifyPinnedInstaller(
+    installer.path,
+    installer.sha256,
+    path.join(app.getPath("userData"), "updates"),
+  ),
+  launch: launchInstaller,
+  quit: () => app.quit(),
+  onError: (error) => {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error("[updater] scheduled installer was not launched", reason);
+    dialog.showErrorBox(
+      "Update installation was not started",
+      "Kreoda could not verify or start the downloaded installer. The app will close without installing it.",
+    );
+  },
+});
 
 const isDev = !app.isPackaged;
 const devRendererUrl = isDev ? process.env["VITE_DEV_SERVER_URL"] : undefined;
@@ -242,10 +288,21 @@ if (backgroundTest || app.hasSingleInstanceLock()) app.whenReady().then(async ()
       });
     await automaticSession.start();
   }
-  // Signed-update check runs after boot; inert without a feed (§61).
-  setTimeout(() => {
-    void maybeAutoUpdate();
-  }, 5000);
+  try {
+    const config = resolveUpdateConfig({
+      isPackaged: app.isPackaged,
+      platform: process.platform,
+      env: process.env,
+    });
+    if (shouldAutoCheckUpdates(config, backgroundTest)) {
+      setTimeout(() => void maybeAutoUpdate(), 5000);
+    }
+  } catch (err) {
+    console.error(
+      "[updater] invalid update configuration",
+      err instanceof Error ? err.message : err,
+    );
+  }
 
   // Typed IPC routing main ⇄ sidecar (§7-§8). Renderer never spawns processes.
   registerIpc("kreoda:session-snapshot", () => {
@@ -301,23 +358,50 @@ if (backgroundTest || app.hasSingleInstanceLock()) app.whenReady().then(async ()
     return { running: sidecar.isRunning(), pid: sidecar.pid() };
   });
 
-  // Signed updates (Phase 8 §61): inert unless KREODA_UPDATE_FEED points
-  // at a manifest feed. Renderer can trigger a check; downloads only land
-  // after Ed25519 verification + sha256 pinning (see updater.ts).
+  let updateCheckFlight:
+    | { key: string; promise: ReturnType<typeof checkFeed> }
+    | null = null;
+  function checkUpdateFeed(config: UpdateRuntimeConfig): ReturnType<typeof checkFeed> {
+    const key = `${config.feedUrl}\0${app.getVersion()}\0${config.official}`;
+    if (updateCheckFlight?.key === key) return updateCheckFlight.promise;
+    let promise: ReturnType<typeof checkFeed>;
+    promise = checkFeed(config.feedUrl, app.getVersion(), {
+      allowGitHubReleaseRedirects: config.official,
+    }).finally(() => {
+      if (updateCheckFlight?.promise === promise) updateCheckFlight = null;
+    });
+    updateCheckFlight = { key, promise };
+    return promise;
+  }
+
+  async function checkSignedUpdate(): Promise<{
+    config: UpdateRuntimeConfig;
+    manifest: UpdateManifest;
+  } | null> {
+    const config = resolveUpdateConfig({
+      isPackaged: app.isPackaged,
+      platform: process.platform,
+      env: process.env,
+    });
+    if (!config) return null;
+    const { available, manifest } = await checkUpdateFeed(config);
+    if (!available || !manifest) return null;
+    if (config.official && !isOfficialReleaseInstallerUrl(manifest.url, manifest.version)) {
+      throw new Error("official update URL does not match signed release version");
+    }
+    if (!verifyManifest(manifest, config.publicKeyPem)) {
+      throw new Error("update manifest signature is invalid");
+    }
+    return { config, manifest };
+  }
+
+  // Renderer requests stay behind the same built-in or explicit dev trust config.
   registerIpc("kreoda:check-updates", async () => {
-    const feed = process.env["KREODA_UPDATE_FEED"];
-    if (!feed) return { available: false as const, reason: "no-feed" };
     try {
-      const { available, manifest } = await checkFeed(feed, app.getVersion());
-      if (!available || !manifest) return { available: false as const };
-      // C13: never announce an unverified manifest — the renderer banner is
-      // a trust signal, so verification happens HERE, before availability.
-      const pubkey = process.env["KREODA_UPDATE_PUBKEY"] ?? "";
-      if (!pubkey || !verifyManifest(manifest, pubkey)) {
-        console.error("[updater] check-updates: manifest unverified");
-        return { available: false as const, reason: "unverified" };
-      }
-      return { available: true as const, version: manifest.version };
+      const update = await checkSignedUpdate();
+      return update
+        ? { available: true as const, version: update.manifest.version }
+        : { available: false as const };
     } catch (err) {
       console.error(
         "[updater] check failed",
@@ -328,26 +412,16 @@ if (backgroundTest || app.hasSingleInstanceLock()) app.whenReady().then(async ()
   });
 
   async function maybeAutoUpdate(): Promise<void> {
-    const feed = process.env["KREODA_UPDATE_FEED"];
-    if (!feed || !mainWindow) return;
     try {
-      const { available, manifest } = await checkFeed(feed, app.getVersion());
-      if (!available || !manifest) return;
-      const pubkey = process.env["KREODA_UPDATE_PUBKEY"] ?? "";
-      if (!pubkey) {
-        console.error(
-          "[updater] feed set but no KREODA_UPDATE_PUBKEY — refusing unsigned update",
-        );
-        return;
-      }
-      if (!verifyManifest(manifest, pubkey)) {
-        console.error("[updater] manifest signature INVALID — refusing");
-        return;
-      }
-      mainWindow.webContents.send("kreoda:update-available", {
+      const update = await checkSignedUpdate();
+      if (!update) return;
+      const { config, manifest } = update;
+      const window = mainWindow;
+      if (!window || window.isDestroyed()) return;
+      window.webContents.send("kreoda:update-available", {
         version: manifest.version,
       });
-      const { response } = await dialog.showMessageBox(mainWindow, {
+      const { response } = await dialog.showMessageBox(window, {
         type: "question",
         message: `Kreoda ${manifest.version} is available (signature verified).`,
         detail: "Download the verified installer now?",
@@ -355,21 +429,22 @@ if (backgroundTest || app.hasSingleInstanceLock()) app.whenReady().then(async ()
         defaultId: 1,
       });
       if (response !== 0) return;
-      const dest = await downloadPinned(
-        manifest,
-        path.join(app.getPath("userData"), "updates"),
-      );
-      mainWindow.webContents.send("kreoda:update-downloaded", {
-        path: dest,
+      const updateDir = path.join(app.getPath("userData"), "updates");
+      const dest = await downloadPinned(manifest, updateDir, {
+        allowGitHubReleaseRedirects: config.official,
       });
-      const { response: reveal } = await dialog.showMessageBox(mainWindow, {
+      if (window.isDestroyed()) return;
+      window.webContents.send("kreoda:update-downloaded", { path: dest });
+      const { response: action } = await dialog.showMessageBox(window, {
         type: "info",
-        message: `Verified update saved to ${dest}.`,
-        detail: "Run the installer to update (auto-install arrives with the signed install pipeline).",
-        buttons: ["Reveal file", "OK"],
-        defaultId: 1,
+        message: `Kreoda ${manifest.version} installer is verified and ready.`,
+        detail: "Choose install after you close Kreoda, reveal the installer, or defer.",
+        buttons: ["Install when Kreoda closes", "Reveal installer", "Later"],
+        defaultId: 2,
+        cancelId: 2,
       });
-      if (reveal === 0) shell.showItemInFolder(dest);
+      if (action === 0) installOnQuit.schedule({ path: dest, sha256: manifest.sha256 });
+      else if (action === 1) shell.showItemInFolder(dest);
     } catch (err) {
       console.error(
         "[updater] update failed",
@@ -613,6 +688,8 @@ app.on("window-all-closed", () => {
     app.quit();
   }
 });
+
+app.on("will-quit", (event) => installOnQuit.willQuit(event));
 
 app.on("before-quit", () => {
   void automaticSession?.stop();
