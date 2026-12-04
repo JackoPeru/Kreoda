@@ -38,14 +38,15 @@ adds `.gitignore` for local benchmark output; docs commits follow.
 
 ```
 node --test --test-concurrency=1 packages/agent/dist/test/
-tests 17 · pass 17 · fail 0
+tests 18 · pass 18 · fail 0
 ```
 
 Covers frame/mesh decoding, exact box volume, filleted/shelled enclosure,
 mandatory-assert rollback, incremental hole edit with stable ID, STL export
 verification + PNG, semantic top-face selector, KML syntax/validator, MCP
 initialize/tools/model/inspect/transaction, print/mesh heuristics, requirement
-extraction and a scripted autonomous loop.
+extraction, a scripted autonomous loop, and an OpenAI-compatible HTTP agent
+loop against a local mock endpoint.
 
 ### Native kernel
 
@@ -153,6 +154,7 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
 **NO-GO** for the full mission acceptance, because live agent, Ubuntu, external
 clients/live collaboration and helical threads are unverified or unimplemented.
 The system is honest about those gaps: no synthetic results were produced.
+
 
 
 
