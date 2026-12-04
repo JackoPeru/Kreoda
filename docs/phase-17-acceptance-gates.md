@@ -27,7 +27,7 @@ A claim is listed as PASS only with a command/run in this session.
 | 15b | Existing Desktop unit tests | 688/688 across 103 files (Node localstorage file + `--no-file-parallelism`) | PASS |
 | 15c | Protocol / command schema | 75/75 and 34/34 | PASS |
 | 16 | Native visibility regression | 2/2 `FeatureVisibility.*`; hidden tool excluded from export | PASS |
-| 16b | Native swept thread | 6/6 `Thread.*`: valid external/internal solids, parametric rebuild, crest advance, exact 60° external/internal profile-wire flanks | PASS |
+| 16b | Native swept thread | 6/6 `Thread.*`: valid external/internal solids, parametric rebuild, crest advance, exact 60-degree external/internal profile-wire flanks | PASS |
 | 17 | AI-layer tests | 22/22, including HTTP OpenAI-compatible provider + agent loop | PASS |
 
 ## Blocked / not verified
