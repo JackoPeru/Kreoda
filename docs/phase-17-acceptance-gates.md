@@ -39,7 +39,7 @@ A claim is listed as PASS only with a command/run in this session.
 | 20 | External GUI MCP clients (Claude Code/Desktop, Codex, Hermes live) | Not installed/configured in this environment | raw MCP protocol harness passes; client-specific acceptance open |
 | 21 | Live Desktop/Quest co-editing with headless MCP | Standalone server owns a different document by design; live bridge is the existing authenticated Hermes/session path | No simultaneous live-session claim |
 | 22 | Real helical threads | Native swept helical B-Rep (`thread`) with a truncated 60° V approximation, ISO-based depth approximations and a crest-advance section test; external/internal square-thread helpers; exact flank certification/tolerance classes/rounded roots not modeled | Thread requirement **partially met** |
-| 23 | Full KML coverage of surface loft/sweep/offset/trim/extend | All native surface commands lowered in KML; dedicated end-to-end test covers loft, sweep, offset, trim and extend (plus extrude/thicken) | PASS |
+| 23 | Full KML coverage of surface loft/sweep/offset/trim/extend | All native surface commands lowered in KML; dedicated end-to-end test covers loft, sweep, offset, trim and extend (plus extrude/thicken); sew has native tests only | PASS |
 | 24 | Physical Desktop/Quest interaction | Hardware/headset not part of this run | Unchanged from prior phases |
 | 25 | Forma same-model head-to-head | Requires building Forma + identical model credentials/budgets | Not claimed |
 
