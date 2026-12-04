@@ -37,6 +37,15 @@ export interface KreodaApi {
   checkForUpdates: () => Promise<
     { available: false; reason?: string } | { available: true; version: string }
   >;
+  requestUpdate: () => Promise<{
+    status:
+      | "unavailable-config"
+      | "current"
+      | "failed"
+      | "deferred"
+      | "downloaded"
+      | "scheduled";
+  }>;
   onUpdateAvailable: (cb: (info: { version: string }) => void) => () => void;
   onCoreCrashed: (cb: (info: { code: number | null }) => void) => () => void;
   onCoreRestarted: (cb: () => void) => () => void;
@@ -119,6 +128,16 @@ const api: KreodaApi = {
       | { available: false; reason?: string }
       | { available: true; version: string }
     >,
+  requestUpdate: () =>
+    ipcRenderer.invoke("kreoda:request-update") as Promise<{
+      status:
+        | "unavailable-config"
+        | "current"
+        | "failed"
+        | "deferred"
+        | "downloaded"
+        | "scheduled";
+    }>,
   onUpdateAvailable: (cb) => {
     const listener = (
       _event: unknown,

@@ -51,6 +51,9 @@ Session protocol is decision B (JSON control plane + FlatBuffers mesh data plane
 
 ## Release packaging
 
+For installers distributed through the in-app updater, follow the
+[signed Desktop release procedure](docs/phase-8-updater-handoff.md).
+
 ```powershell
 pnpm --filter @kreoda/desktop package
 pnpm --filter @kreoda/desktop make

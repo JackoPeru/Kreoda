@@ -41,6 +41,16 @@ let sessionRelay: SessionRelay | null = null;
 let privateVoiceStartup: PrivateVoiceStartup | undefined;
 let automaticSession: AutomaticSessionHost | null = null;
 
+type UpdateWorkflowResult = {
+  status:
+    | "unavailable-config"
+    | "current"
+    | "failed"
+    | "deferred"
+    | "downloaded"
+    | "scheduled";
+};
+
 function launchInstaller(filePath: string): Promise<void> {
   if (process.platform !== "win32") {
     return Promise.reject(new Error("Windows installer launch is only supported on Windows"));
@@ -269,6 +279,7 @@ if (!squirrelLifecycleHandled && (backgroundTest || app.hasSingleInstanceLock())
     return decision;
   }, privateVoiceStartup?.voiceOptions);
   void privateVoiceStartup?.start();
+  let manualUpdateRequested = false;
   // The local session service exists without a listener. Environment settings
   // enable the development/test network endpoint; production pairing follows.
   const sessionPort = Number(process.env["KREODA_SESSION_PORT"] ?? "");
@@ -304,7 +315,9 @@ if (!squirrelLifecycleHandled && (backgroundTest || app.hasSingleInstanceLock())
       env: process.env,
     });
     if (shouldAutoCheckUpdates(config, backgroundTest)) {
-      setTimeout(() => void maybeAutoUpdate(), 5000);
+      setTimeout(() => {
+        if (!manualUpdateRequested) void maybeAutoUpdate();
+      }, 5000);
     }
   } catch (err) {
     console.error(
@@ -370,6 +383,7 @@ if (!squirrelLifecycleHandled && (backgroundTest || app.hasSingleInstanceLock())
   let updateCheckFlight:
     | { key: string; promise: ReturnType<typeof checkFeed> }
     | null = null;
+  let updateWorkflowFlight: Promise<UpdateWorkflowResult> | null = null;
   function checkUpdateFeed(config: UpdateRuntimeConfig): ReturnType<typeof checkFeed> {
     const key = `${config.feedUrl}\0${app.getVersion()}\0${config.official}`;
     if (updateCheckFlight?.key === key) return updateCheckFlight.promise;
@@ -383,15 +397,16 @@ if (!squirrelLifecycleHandled && (backgroundTest || app.hasSingleInstanceLock())
     return promise;
   }
 
-  async function checkSignedUpdate(): Promise<{
-    config: UpdateRuntimeConfig;
-    manifest: UpdateManifest;
-  } | null> {
-    const config = resolveUpdateConfig({
+  async function checkSignedUpdate(
+    config = resolveUpdateConfig({
       isPackaged: app.isPackaged,
       platform: process.platform,
       env: process.env,
-    });
+    }),
+  ): Promise<{
+    config: UpdateRuntimeConfig;
+    manifest: UpdateManifest;
+  } | null> {
     if (!config) return null;
     const { available, manifest } = await checkUpdateFeed(config);
     if (!available || !manifest) return null;
@@ -420,13 +435,26 @@ if (!squirrelLifecycleHandled && (backgroundTest || app.hasSingleInstanceLock())
     }
   });
 
-  async function maybeAutoUpdate(): Promise<void> {
-    try {
-      const update = await checkSignedUpdate();
-      if (!update) return;
-      const { config, manifest } = update;
+  registerIpc("kreoda:request-update", () => {
+    manualUpdateRequested = true;
+    return maybeAutoUpdate();
+  });
+
+  function maybeAutoUpdate(): Promise<UpdateWorkflowResult> {
+    if (updateWorkflowFlight) return updateWorkflowFlight;
+    let flight: Promise<UpdateWorkflowResult>;
+    flight = (async (): Promise<UpdateWorkflowResult> => {
+      const config = resolveUpdateConfig({
+        isPackaged: app.isPackaged,
+        platform: process.platform,
+        env: process.env,
+      });
+      if (!config) return { status: "unavailable-config" };
+      const update = await checkSignedUpdate(config);
+      if (!update) return { status: "current" };
+      const { manifest } = update;
       const window = mainWindow;
-      if (!window || window.isDestroyed()) return;
+      if (!window || window.isDestroyed()) return { status: "deferred" };
       window.webContents.send("kreoda:update-available", {
         version: manifest.version,
       });
@@ -437,12 +465,12 @@ if (!squirrelLifecycleHandled && (backgroundTest || app.hasSingleInstanceLock())
         buttons: ["Download", "Later"],
         defaultId: 1,
       });
-      if (response !== 0) return;
+      if (response !== 0) return { status: "deferred" };
       const updateDir = path.join(app.getPath("userData"), "updates");
       const dest = await downloadPinned(manifest, updateDir, {
-        allowGitHubReleaseRedirects: config.official,
+        allowGitHubReleaseRedirects: update.config.official,
       });
-      if (window.isDestroyed()) return;
+      if (window.isDestroyed()) return { status: "downloaded" };
       window.webContents.send("kreoda:update-downloaded", { path: dest });
       const { response: action } = await dialog.showMessageBox(window, {
         type: "info",
@@ -452,14 +480,28 @@ if (!squirrelLifecycleHandled && (backgroundTest || app.hasSingleInstanceLock())
         defaultId: 2,
         cancelId: 2,
       });
-      if (action === 0) installOnQuit.schedule({ path: dest, sha256: manifest.sha256 });
-      else if (action === 1) shell.showItemInFolder(dest);
-    } catch (err) {
-      console.error(
-        "[updater] update failed",
-        err instanceof Error ? err.message : err,
-      );
-    }
+      if (action === 0) {
+        installOnQuit.schedule({ path: dest, sha256: manifest.sha256 });
+        return { status: "scheduled" };
+      }
+      if (action === 1) {
+        shell.showItemInFolder(dest);
+        return { status: "downloaded" };
+      }
+      return { status: "deferred" };
+    })()
+      .catch((err): UpdateWorkflowResult => {
+        console.error(
+          "[updater] update failed",
+          err instanceof Error ? err.message : err,
+        );
+        return { status: "failed" };
+      })
+      .finally(() => {
+        if (updateWorkflowFlight === flight) updateWorkflowFlight = null;
+      });
+    updateWorkflowFlight = flight;
+    return flight;
   }
 
   // Crash recovery (Phase 8): renderer-driven autosave snapshots. The main
