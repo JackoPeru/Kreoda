@@ -1,6 +1,6 @@
 {
   "suite": "kernel",
-  "startedAt": "2026-12-04T21:57:30.945Z",
+  "startedAt": "2026-12-04T22:11:13.375Z",
   "tool": {
     "node": "v26.12.1",
     "platform": "win32-x64",
@@ -107,8 +107,8 @@
       "asserts": 5,
       "assertsPassed": 5,
       "revision": 1,
-      "timeMs": 137,
-      "geometryMs": 23,
+      "timeMs": 136,
+      "geometryMs": 22,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -199,8 +199,8 @@
       "asserts": 3,
       "assertsPassed": 3,
       "revision": 1,
-      "timeMs": 147,
-      "geometryMs": 17,
+      "timeMs": 146,
+      "geometryMs": 13,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -284,8 +284,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 901,
-      "geometryMs": 16,
+      "timeMs": 777,
+      "geometryMs": 14,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -390,8 +390,8 @@
       "asserts": 5,
       "assertsPassed": 5,
       "revision": 1,
-      "timeMs": 255,
-      "geometryMs": 31,
+      "timeMs": 245,
+      "geometryMs": 28,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -476,8 +476,8 @@
       "asserts": 3,
       "assertsPassed": 3,
       "revision": 1,
-      "timeMs": 167,
-      "geometryMs": 31,
+      "timeMs": 183,
+      "geometryMs": 37,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -560,8 +560,8 @@
       "asserts": 3,
       "assertsPassed": 3,
       "revision": 1,
-      "timeMs": 289,
-      "geometryMs": 67,
+      "timeMs": 252,
+      "geometryMs": 55,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -630,8 +630,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 195,
-      "geometryMs": 27,
+      "timeMs": 204,
+      "geometryMs": 28,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -700,8 +700,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 168,
-      "geometryMs": 28,
+      "timeMs": 159,
+      "geometryMs": 25,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -792,8 +792,8 @@
       "asserts": 3,
       "assertsPassed": 3,
       "revision": 1,
-      "timeMs": 211,
-      "geometryMs": 71,
+      "timeMs": 212,
+      "geometryMs": 70,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -877,7 +877,7 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 270,
+      "timeMs": 271,
       "geometryMs": 45,
       "artifacts": {
         "exports": 0,
@@ -962,8 +962,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 145,
-      "geometryMs": 20,
+      "timeMs": 146,
+      "geometryMs": 18,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -1047,8 +1047,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 349,
-      "geometryMs": 62,
+      "timeMs": 264,
+      "geometryMs": 53,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -1132,8 +1132,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 425,
-      "geometryMs": 82,
+      "timeMs": 337,
+      "geometryMs": 62,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -1210,7 +1210,7 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 220,
+      "timeMs": 239,
       "geometryMs": 39,
       "artifacts": {
         "exports": 0,
@@ -1295,8 +1295,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 156,
-      "geometryMs": 19,
+      "timeMs": 148,
+      "geometryMs": 21,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -1382,8 +1382,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 151,
-      "geometryMs": 24,
+      "timeMs": 156,
+      "geometryMs": 27,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -1467,8 +1467,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 287,
-      "geometryMs": 64,
+      "timeMs": 330,
+      "geometryMs": 63,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -1552,8 +1552,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 196,
-      "geometryMs": 42,
+      "timeMs": 231,
+      "geometryMs": 44,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -1637,8 +1637,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 156,
-      "geometryMs": 26,
+      "timeMs": 170,
+      "geometryMs": 25,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -1724,8 +1724,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 1526,
-      "geometryMs": 329,
+      "timeMs": 1647,
+      "geometryMs": 324,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -1795,8 +1795,8 @@
       "asserts": 1,
       "assertsPassed": 1,
       "revision": 1,
-      "timeMs": 265,
-      "geometryMs": 33,
+      "timeMs": 182,
+      "geometryMs": 40,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -1866,8 +1866,8 @@
       "asserts": 1,
       "assertsPassed": 1,
       "revision": 1,
-      "timeMs": 189,
-      "geometryMs": 33,
+      "timeMs": 190,
+      "geometryMs": 35,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -1937,8 +1937,8 @@
       "asserts": 1,
       "assertsPassed": 1,
       "revision": 1,
-      "timeMs": 270,
-      "geometryMs": 52,
+      "timeMs": 238,
+      "geometryMs": 44,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -2005,8 +2005,8 @@
       "asserts": 1,
       "assertsPassed": 1,
       "revision": 1,
-      "timeMs": 251,
-      "geometryMs": 49,
+      "timeMs": 273,
+      "geometryMs": 48,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -2040,14 +2040,14 @@
             },
             {
               "ok": true,
-              "text": "near(width(r),10mm,1)",
+              "text": "near(width(r),10mm,0.05)",
               "value": true,
               "line": 5,
               "column": 1
             },
             {
               "ok": true,
-              "text": "height(r) == 9mm",
+              "text": "near(height(r),9mm,0.01)",
               "value": true,
               "line": 6,
               "column": 1
@@ -2059,9 +2059,9 @@
           "ok": true,
           "detail": "bbox matches",
           "measured": [
-            9.129855000000003,
-            9.28471,
-            9.000000000000014
+            10.000071601122126,
+            10.000063824395207,
+            9.000000199999999
           ],
           "expected": [
             10,
@@ -2087,16 +2087,16 @@
         {
           "name": "mesh-volume-consistency",
           "ok": true,
-          "detail": "0.007% vs B-Rep (tol 2%)",
-          "measured": 473.5275136967288,
-          "expected": 473.5593212285498
+          "detail": "0.009% vs B-Rep (tol 2%)",
+          "measured": 564.4214014667889,
+          "expected": 564.4706917726205
         }
       ],
       "asserts": 3,
       "assertsPassed": 3,
       "revision": 1,
-      "timeMs": 3737,
-      "geometryMs": 727,
+      "timeMs": 5046,
+      "geometryMs": 362,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -2178,8 +2178,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 168,
-      "geometryMs": 24,
+      "timeMs": 177,
+      "geometryMs": 22,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -2250,7 +2250,7 @@
       "assertsPassed": 1,
       "revision": 1,
       "timeMs": 166,
-      "geometryMs": 23,
+      "geometryMs": 20,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -2404,8 +2404,8 @@
       "asserts": 3,
       "assertsPassed": 3,
       "revision": 1,
-      "timeMs": 211,
-      "geometryMs": 40,
+      "timeMs": 186,
+      "geometryMs": 18,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -2474,8 +2474,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 199,
-      "geometryMs": 20,
+      "timeMs": 186,
+      "geometryMs": 15,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -2537,8 +2537,8 @@
       "asserts": 1,
       "assertsPassed": 1,
       "revision": 1,
-      "timeMs": 230,
-      "geometryMs": 21,
+      "timeMs": 216,
+      "geometryMs": 22,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -2600,8 +2600,8 @@
       "asserts": 1,
       "assertsPassed": 1,
       "revision": 1,
-      "timeMs": 276,
-      "geometryMs": 27,
+      "timeMs": 293,
+      "geometryMs": 26,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -2671,8 +2671,8 @@
       "asserts": 1,
       "assertsPassed": 1,
       "revision": 1,
-      "timeMs": 153,
-      "geometryMs": 18,
+      "timeMs": 146,
+      "geometryMs": 17,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -2741,8 +2741,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 202,
-      "geometryMs": 42,
+      "timeMs": 191,
+      "geometryMs": 40,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -2832,8 +2832,8 @@
       "asserts": 4,
       "assertsPassed": 4,
       "revision": 1,
-      "timeMs": 202,
-      "geometryMs": 26,
+      "timeMs": 199,
+      "geometryMs": 24,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -2931,8 +2931,8 @@
       "asserts": 3,
       "assertsPassed": 3,
       "revision": 1,
-      "timeMs": 333,
-      "geometryMs": 44,
+      "timeMs": 343,
+      "geometryMs": 50,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -3022,8 +3022,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 310,
-      "geometryMs": 30,
+      "timeMs": 271,
+      "geometryMs": 25,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -3121,8 +3121,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 167,
-      "geometryMs": 15,
+      "timeMs": 159,
+      "geometryMs": 13,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -3213,8 +3213,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 275,
-      "geometryMs": 28,
+      "timeMs": 216,
+      "geometryMs": 25,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -3312,8 +3312,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 310,
-      "geometryMs": 42,
+      "timeMs": 280,
+      "geometryMs": 39,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -3403,8 +3403,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 281,
-      "geometryMs": 86,
+      "timeMs": 255,
+      "geometryMs": 69,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -3470,8 +3470,8 @@
       "asserts": 1,
       "assertsPassed": 1,
       "revision": 1,
-      "timeMs": 255,
-      "geometryMs": 20,
+      "timeMs": 256,
+      "geometryMs": 19,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -3537,8 +3537,8 @@
       "asserts": 1,
       "assertsPassed": 1,
       "revision": 1,
-      "timeMs": 655,
-      "geometryMs": 525,
+      "timeMs": 664,
+      "geometryMs": 529,
       "artifacts": {
         "exports": 1,
         "renders": 0
@@ -3604,8 +3604,8 @@
       "asserts": 1,
       "assertsPassed": 1,
       "revision": 1,
-      "timeMs": 1201,
-      "geometryMs": 1071,
+      "timeMs": 1165,
+      "geometryMs": 1041,
       "artifacts": {
         "exports": 1,
         "renders": 0
@@ -3671,8 +3671,8 @@
       "asserts": 1,
       "assertsPassed": 1,
       "revision": 1,
-      "timeMs": 324,
-      "geometryMs": 139,
+      "timeMs": 335,
+      "geometryMs": 150,
       "artifacts": {
         "exports": 1,
         "renders": 0
@@ -3738,8 +3738,8 @@
       "asserts": 1,
       "assertsPassed": 1,
       "revision": 1,
-      "timeMs": 190,
-      "geometryMs": 79,
+      "timeMs": 178,
+      "geometryMs": 73,
       "artifacts": {
         "exports": 1,
         "renders": 0
@@ -3823,8 +3823,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 265,
-      "geometryMs": 90,
+      "timeMs": 248,
+      "geometryMs": 89,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -3908,8 +3908,8 @@
       "asserts": 2,
       "assertsPassed": 2,
       "revision": 1,
-      "timeMs": 278,
-      "geometryMs": 68,
+      "timeMs": 360,
+      "geometryMs": 65,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -4000,8 +4000,8 @@
       "asserts": 3,
       "assertsPassed": 3,
       "revision": 1,
-      "timeMs": 482,
-      "geometryMs": 119,
+      "timeMs": 477,
+      "geometryMs": 120,
       "artifacts": {
         "exports": 0,
         "renders": 0
@@ -4084,8 +4084,8 @@
       "asserts": 3,
       "assertsPassed": 3,
       "revision": 1,
-      "timeMs": 1142,
-      "geometryMs": 349,
+      "timeMs": 1131,
+      "geometryMs": 348,
       "artifacts": {
         "exports": 0,
         "renders": 0

@@ -166,6 +166,34 @@ assert area(extended) > area(plane)
   }
 });
 
+test("KML surface sew joins adjacent patches and closes a box", async () => {
+  const { w, dir } = tempWorkspace();
+  try {
+    await w.open();
+    const r = await w.evaluate(`kml 1
+units(mm)
+a = polyline([(0,0),(10,0)]) |> surface_extrude(d=10)
+b = polyline([(0,0),(10,0)], plane=yz) |> surface_extrude(d=10)
+sewn = a |> surface_sew(b)
+assert valid(sewn)
+assert near(area(sewn), 200, 0.1)
+side = polygon([(0,0),(10,0),(10,10),(0,10)]) |> surface_extrude(d=10)
+bottom = polyline([(0,0),(10,0)], plane=xz, offset=-10) |> surface_extrude(d=10)
+top = polyline([(0,10),(10,10)], plane=xz, offset=-10) |> surface_extrude(d=10)
+box = side |> surface_sew(bottom, top, makeSolid=true)
+assert valid(box)
+assert volume(box) > 0
+`, { strict: true, save: true });
+    assert.equal(r.ok, true, JSON.stringify(r.error));
+    const snap = await w.refresh();
+    assert.ok(snap.features.some((f) => f.type === "SurfaceSew"));
+    assert.ok(snap.features.some((f) => f.type === "SurfaceSewnSolid"));
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("KML surface extrude and thicken flow through the native surface commands", async () => {
   const { w, dir } = tempWorkspace();
   try {

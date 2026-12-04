@@ -22,13 +22,13 @@ A claim is listed as PASS only with a command/run in this session.
 | 11 | MCP schema budget | 976 `kreoda-proxy-v1` tokens (<1000); tokenizer identified | PASS (proxy metric) |
 | 12 | CLI headless | `kreoda eval/validate/print-check/render/export/bench` executed | PASS |
 | 13 | Kernel benchmark ≥50 tasks | 50/50, holdout 2/2; report in `docs/benchmarks/` | PASS |
-| 14 | Existing native regressions | CTest **455/455**, 32.66 s | PASS |
+| 14 | Existing native regressions | CTest **458/458**, 32.91 s | PASS |
 | 15 | Existing .NET clients | 479/479 (SessionClient 204, ModelingAgent 94, HermesBridge 148, Benchmark 33) | PASS |
 | 15b | Existing Desktop unit tests | 688/688 across 103 files (Node localstorage file + `--no-file-parallelism`) | PASS |
 | 15c | Protocol / command schema | 75/75 and 34/34 | PASS |
 | 16 | Native visibility regression | 2/2 `FeatureVisibility.*`; hidden tool excluded from export | PASS |
-| 16b | Native swept thread | 3/3 `Thread.*`: valid solid, parametric rebuild, crest advances one turn per pitch | PASS |
-| 17 | AI-layer tests | 21/21, including HTTP OpenAI-compatible provider + agent loop | PASS |
+| 16b | Native swept thread | 6/6 `Thread.*`: valid external/internal solids, parametric rebuild, crest advance, exact 60° external/internal profile-wire flanks | PASS |
+| 17 | AI-layer tests | 22/22, including HTTP OpenAI-compatible provider + agent loop | PASS |
 
 ## Blocked / not verified
 
@@ -38,8 +38,8 @@ A claim is listed as PASS only with a command/run in this session.
 | 19 | Ubuntu Server headless run | No WSL distro and no Docker on this host | Linux source build instructions provided; gate open |
 | 20 | External GUI MCP clients (Claude Code/Desktop, Codex, Hermes live) | Not installed/configured in this environment | raw MCP protocol harness passes; client-specific acceptance open |
 | 21 | Live Desktop/Quest co-editing with headless MCP | Standalone server owns a different document by design; live bridge is the existing authenticated Hermes/session path | No simultaneous live-session claim |
-| 22 | Real helical threads | Native swept helical B-Rep (`thread`) with a truncated 60° V approximation, ISO-based depth approximations and a crest-advance section test; external/internal square-thread helpers; exact flank certification/tolerance classes/rounded roots not modeled | Thread requirement **partially met** |
-| 23 | Full KML coverage of surface loft/sweep/offset/trim/extend | All native surface commands lowered in KML; dedicated end-to-end test covers loft, sweep, offset, trim and extend (plus extrude/thicken); sew has native tests only | PASS |
+| 22 | Real helical threads | Native swept helical B-Rep (`thread`) with ISO metric basic-profile geometry, ISO-derived flats and depths and a crest-advance section test; external/internal square-thread helpers; 60-degree flank regression test passes; tolerance classes/rounded roots not modeled | **PASS (basic profile)** |
+| 23 | Full KML coverage of surface loft/sweep/offset/trim/extend | All native surface commands lowered in KML; dedicated end-to-end tests cover loft, sweep, offset, trim, extend, extrude/thicken and sew (open + solid modes) | PASS |
 | 24 | Physical Desktop/Quest interaction | Hardware/headset not part of this run | Unchanged from prior phases |
 | 25 | Forma same-model head-to-head | Requires building Forma + identical model credentials/budgets | Not claimed |
 

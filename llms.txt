@@ -61,8 +61,8 @@ equivalence claimed.
 ## Status
 
 - Kernel benchmark: 50/50 (2/2 holdout), Windows 11, OCCT 8.0.1.
-- AI layer tests: 21/21.
-- Native CTest: 455/455 (including visibility and swept-thread regressions).
+- AI layer tests: 22/22.
+- Native CTest: 458/458 (including visibility and swept-thread regressions).
 - .NET regression: 479/479; Desktop unit: 688/688; protocol 75/75; command schema 34/34.
 - Live LLM agent benchmark: BLOCKED (no endpoint/credentials).
 - Ubuntu Server execution: BLOCKED (no WSL/Docker on the test host; source
@@ -70,11 +70,9 @@ equivalence claimed.
 
 ## Honest limits
 
-Native `thread(...)` performs a swept helical B-Rep with a truncated 60° V
-approximation and ISO-based depth approximations; `threaded_rod`/
-`threaded_hole` are faster square-thread helpers. Exact flank certification,
-tolerance classes and rounded roots remain open. Native surface loft/sweep/offset/trim/extend/thicken are
-exposed in KML 1 and covered by end-to-end tests (sew has native coverage only).
+Native `thread(...)` performs a swept helical B-Rep with ISO metric basic-profile geometry and ISO-derived flats and depths; `threaded_rod`/
+`threaded_hole` are faster square-thread helpers. Exact 60-degree flanks are covered by a profile-wire regression test; tolerance classes and rounded roots remain open. Native surface loft/sweep/offset/trim/extend/thicken are
+exposed in KML 1 and covered by end-to-end tests (including sew, open and solid modes).
 Standalone MCP is a
 headless session, not the live Desktop/Quest session bridge. Blueprint HLR is
 raster-approximate. Overhang/bridge/stability are heuristics; mass with infill

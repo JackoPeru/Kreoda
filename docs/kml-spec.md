@@ -119,7 +119,7 @@ KML is **Z-up**: width is X, depth is Y, height is Z.
 | `surface_trim(tool=, keep=faces, uv=[u,v])` | CreateSurfaceTrim | keep a face region; `faces.all` is valid for single-face surfaces |
 | `surface_extend(edge=edges.outer, d=)` | CreateSurfaceExtend | extend one boundary edge; `edges.top`/`edges.bottom` disambiguate rims |
 | `surface_thicken(t=)` | CreateSurfaceThicken | surface -> solid |
-| `thread(major=, pitch=, length=, internal=false, center=)` | CreateThread | native swept helical B-Rep; truncated 60° V approximation, ISO-based depth approximations; tolerance classes not modeled |
+| `thread(major=, pitch=, length=, internal=false, center=)` | CreateThread | native swept helical B-Rep; ISO metric basic-profile geometry, ISO-derived flats and depths; tolerance classes not modeled |
 | `offset(...)` | not exposed as a generic solid offset | use surface_offset/surface_thicken or shell |
 
 Optional `@label` binds the resulting feature so later statements and edit-only
@@ -254,7 +254,7 @@ operations, not static models:
   (major-diameter bore + stepped helical rib fused into the wall). Flanks are
   faceted per segment and are **not** an ISO/metric V-thread surface.
 - `thread(major=, pitch=, length=, internal=false, center=(x,y))` — native
-  swept helical B-Rep with a truncated 60° V approximation and ISO-based depth
+  swept helical B-Rep with ISO metric basic-profile geometry and ISO-based depth
   approximations. Applied to a minor-diameter cylinder or, with
   `internal=true`, to a block with a major-diameter bore. Exact flank-angle
   certification, tolerance classes and rounded roots remain open.
@@ -280,8 +280,6 @@ available, and suggested corrections. Error codes include:
 - Hidden-line removal in SVG blueprints is raster-approximate and labelled.
 - Gear flanks and symmetry are approximations and are labelled as such by the
   runtime warnings.
-- `thread(...)` is a native swept helical B-Rep with a truncated 60° V
-  approximation and ISO-based depth approximations; exact flank certification,
-  tolerance classes and rounded roots remain open. The generator helpers
+- `thread(...)` is a native swept helical B-Rep with ISO metric basic-profile geometry and ISO-derived flats and depths; exact 60-degree flanks are covered by a profile-wire regression test; tolerance classes and rounded roots remain open. The generator helpers
   `threaded_rod`/`threaded_hole` are faster stepped square-thread
   approximations.

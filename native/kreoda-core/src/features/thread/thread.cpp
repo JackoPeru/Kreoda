@@ -13,10 +13,17 @@
 #if KREODA_WITH_OCCT
 #include <BRepAlgoAPI_Fuse.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRepCheck_Analyzer.hxx>
+#include <BRepGProp.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <Bnd_Box.hxx>
+#include <GProp_GProps.hxx>
+#include <GeomAPI_PointsToBSpline.hxx>
+#include <Geom_BSplineCurve.hxx>
+#include <TColgp_Array1OfPnt.hxx>
 #include <NCollection_List.hxx>
 #include <Standard_Failure.hxx>
 #include <TopoDS_Wire.hxx>
@@ -34,28 +41,40 @@ constexpr double kTwoPi = 6.283185307179586476925286766559;
 
 TopoDS_Wire HelixWire(double radius, double pitch, double length,
                       double cx, double cy, double z0, int segments) {
-  BRepBuilderAPI_MakePolygon poly;
-  const int count = std::max(8, segments);
+  const int count = std::max(16, segments);
+  TColgp_Array1OfPnt points(1, count + 1);
   for (int i = 0; i <= count; ++i) {
     const double t = static_cast<double>(i) / count;
     const double angle = kTwoPi * t * (length / pitch);
-    poly.Add(gp_Pnt(cx + radius * std::cos(angle),
-                    cy + radius * std::sin(angle), z0 + length * t));
+    points.SetValue(i + 1, gp_Pnt(cx + radius * std::cos(angle),
+                                  cy + radius * std::sin(angle), z0 + length * t));
   }
-  return poly.Wire();
+  GeomAPI_PointsToBSpline fit(points, 3, 8, 1e-6);
+  BRepBuilderAPI_MakeEdge edge(fit.Curve());
+  BRepBuilderAPI_MakeWire wire(edge.Edge());
+  return wire.Wire();
 }
 
 TopoDS_Wire ProfileWire(const gp_Pnt& start, const gp_Vec& radial,
                         const gp_Vec& tangent, double baseRadius,
                         double apexRadius, double pitch, bool inward) {
-  gp_Vec u = radial; u.Normalize();
+  gp_Vec u = radial - tangent.Multiplied(radial.Dot(tangent));
+  u.Normalize();
   gp_Vec v = tangent.Crossed(u); v.Normalize();
-  // Truncated 60-degree V: root and crest flats approximate ISO metric
-  // truncation (the exact tolerance classes are not modeled).
-  const double rootWidth = pitch * 0.75;
-  const double crestWidth = pitch * 0.15;
-  const double overlap = 0.05;
+  // Truncated 60-degree V with ISO metric flats: external crest P/8,
+  // internal crest P/4; the root flat follows from the 30-degree flank.
   const double depth = inward ? (baseRadius - apexRadius) : (apexRadius - baseRadius);
+  const double crestWidth = pitch * (inward ? 0.25 : 0.125);
+  const double nominalRootWidth =
+      crestWidth + 2.0 * depth * std::tan(3.14159265358979323846 / 6.0);
+  const double sagitta = (nominalRootWidth * nominalRootWidth) /
+                         (8.0 * std::max(baseRadius, 1e-6));
+  const double overlap = std::min(0.3, std::max(0.05, sagitta + 0.05));
+  // Extend the root radially for the fuse, continuing the same 30-degree
+  // flanks so the thread surface keeps its exact included angle.
+  const double rootWidth = crestWidth +
+      2.0 * (depth + overlap) * std::tan(3.14159265358979323846 / 6.0);
+  if (rootWidth <= crestWidth) return TopoDS_Wire();
   gp_Pnt root = start.Translated(u.Multiplied(inward ? overlap : -overlap));
   gp_Pnt apex = start.Translated(u.Multiplied(inward ? -depth : depth));
   gp_Pnt p0 = root.Translated(v.Multiplied(-rootWidth / 2));
@@ -68,10 +87,21 @@ TopoDS_Wire ProfileWire(const gp_Pnt& start, const gp_Vec& radial,
   poly.Add(p2);
   poly.Add(p3);
   poly.Close();
-  return poly.Wire();
+  TopoDS_Wire wire = poly.Wire();
+  // MakePipeShell expects the profile plane normal to follow the spine
+  // tangent; reverse the wire if the point order produced the opposite normal.
+  const gp_Vec normal = (p1.XYZ() - p0.XYZ()).Crossed(p2.XYZ() - p0.XYZ());
+  if (normal.Dot(tangent) < 0) wire.Reverse();
+  return wire;
 }
 
 }  // namespace
+
+TopoDS_Wire BuildThreadProfileWire(const gp_Pnt& start, const gp_Vec& radial,
+                                   const gp_Vec& tangent, double baseRadius,
+                                   double apexRadius, double pitch, bool inward) {
+  return ProfileWire(start, radial, tangent, baseRadius, apexRadius, pitch, inward);
+}
 
 namespace {
 
@@ -94,20 +124,46 @@ bool BuildThreadResult(const ShapeRecord& target, double majorDiameterMm,
   if (availableLength <= 0) return fail("thread target has no height");
   const double length = std::min(lengthMm, availableLength);
   const double majorR = majorDiameterMm / 2;
-  // ISO metric fundamental triangle: H = 0.866025*p, thread depth = 5/8 H.
-  const double minorR = std::max(0.25, majorR - 0.61343 * pitchMm);
+  // ISO metric radial depths: external 0.61343*P (d3), internal 0.54127*P (D1).
+  const double minorR = std::max(0.25, majorR - (internal ? 0.54127 : 0.61343) * pitchMm);
   const double baseR = internal ? majorR : minorR;
   const double apexR = internal ? minorR : majorR;
   try {
     const double turns = length / pitchMm;
     const int segments = std::max(16, static_cast<int>(std::ceil(turns * 24.0)));
-    TopoDS_Wire spine = HelixWire(baseR, pitchMm, length, cx, cy, zMin, segments);
-    gp_Vec tangent(-baseR * kTwoPi / pitchMm, 0, 1);
+    // Analytic tangent at the start of the helix (angle 0).
+    gp_Vec tangent(0, baseR * kTwoPi / pitchMm, 1);
     tangent.Normalize();
     gp_Vec radial(1, 0, 0);
-    gp_Pnt start(cx + baseR, cy, zMin);
+    gp_Vec u = radial - tangent.Multiplied(radial.Dot(tangent));
+    u.Normalize();
+    gp_Vec v = tangent.Crossed(u);
+    v.Normalize();
+    // The profile is wider than the pitch footprint near the root. Shift and
+    // shorten the spine so the swept profile stays inside [zMin, zMin+length]
+    // instead of overhanging the target ends.
+    const double depthFactor = internal ? 0.54127 : 0.61343;
+    const double profileCrestWidth = pitchMm * (internal ? 0.25 : 0.125);
+    const double nominalRootWidth = profileCrestWidth +
+        2.0 * depthFactor * pitchMm * std::tan(3.14159265358979323846 / 6.0);
+    const double sagitta = (nominalRootWidth * nominalRootWidth) /
+                           (8.0 * std::max(baseR, 1e-6));
+    const double overlap = std::min(0.3, std::max(0.05, sagitta + 0.05));
+    const double profileRootWidth = profileCrestWidth +
+        2.0 * (depthFactor * pitchMm + overlap) *
+            std::tan(3.14159265358979323846 / 6.0);
+    const double axialHalfWidth = 0.5 * profileRootWidth * std::abs(v.Z());
+    const double endMargin = internal ? 0.1 : 0.0;
+    if (length <= 2.0 * (axialHalfWidth + endMargin) + 0.01)
+      return fail("thread length is shorter than the swept profile width");
+    const double spineStart = zMin + axialHalfWidth + endMargin;
+    const double spineLength = length - 2.0 * (axialHalfWidth + endMargin);
+    TopoDS_Wire spine = HelixWire(baseR, pitchMm, spineLength, cx, cy,
+                                  spineStart, segments);
+    gp_Pnt start(cx + baseR, cy, spineStart);
     TopoDS_Wire profile = ProfileWire(start, radial, tangent, baseR, apexR,
                                       pitchMm, internal);
+    if (profile.IsNull()) return fail("thread profile is degenerate for this pitch/depth");
     BRepOffsetAPI_MakePipeShell pipe(spine);
     pipe.SetMode(Standard_True);
     pipe.Add(profile, Standard_False, Standard_False);
@@ -118,6 +174,9 @@ bool BuildThreadResult(const ShapeRecord& target, double majorDiameterMm,
     if (rib.IsNull()) return fail("thread sweep produced no shape");
     if (!BRepCheck_Analyzer(rib, true).IsValid())
       return fail("thread rib is not a valid B-Rep solid");
+    GProp_GProps ribProps;
+    BRepGProp::VolumeProperties(rib, ribProps);
+    if (ribProps.Mass() < 0) rib.Reverse();
     BRepAlgoAPI_Fuse fuse;
     NCollection_List<TopoDS_Shape> arguments, tools;
     arguments.Append(target.shape);

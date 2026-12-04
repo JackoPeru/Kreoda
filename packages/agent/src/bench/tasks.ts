@@ -168,8 +168,8 @@ export const BENCH_TASKS: BenchTask[] = [
   {
     id: "M25-thread", title: "Swept helical thread", category: "mechanical", difficulty: "hard",
     prompt: "A 10 mm rod, 9 mm long, with a swept helical V-thread at 1.5 mm pitch.",
-    source: `kml 1\nunits(mm)\nr = cylinder(4.08, 9) |> thread(major=10, pitch=1.5, length=9)\nassert valid(r)\nassert near(width(r), 10mm, 1.0)\nassert height(r) == 9mm`,
-    checks: [{ kind: "bbox", value: [10, 10, 9], tol: 1.0 }, { kind: "valid", value: 1 }],
+    source: `kml 1\nunits(mm)\nr = cylinder(4.08, 9) |> thread(major=10, pitch=1.5, length=9)\nassert valid(r)\nassert near(width(r), 10mm, 0.05)\nassert near(height(r), 9mm, 0.01)`,
+    checks: [{ kind: "bbox", value: [10, 10, 9], tol: 0.1 }, { kind: "valid", value: 1 }],
   },
   {
     id: "M26-pillow", title: "Pillow block", category: "mechanical", difficulty: "hard",

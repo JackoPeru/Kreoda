@@ -111,12 +111,9 @@ is printed on the sheet.
 - No live LLM benchmark was run because no endpoint/credentials were available.
 - The Linux/Ubuntu build was not executed because this host has no WSL distro or
   Docker; source/build instructions are provided and the gate remains open.
-- `thread(...)` performs a native swept helical B-Rep sweep with a truncated
-  60° V approximation and ISO-based depth approximations; `threaded_rod`/
-  `threaded_hole` are faster square-thread helpers. Exact flank-angle
-  certification, tolerance classes and rounded roots remain open.
+- `thread(...)` performs a native swept helical B-Rep sweep with ISO metric basic-profile geometry and ISO-derived flats and depths; `threaded_rod`/
+  `threaded_hole` are faster square-thread helpers. Exact 60-degree flanks are covered by a profile-wire regression test; tolerance classes and rounded roots remain open.
 - Surface extrude/revolve/loft/sweep/offset/trim/extend/thicken are exposed in
-  KML 1 and covered by dedicated end-to-end tests; surface sew has native
-  coverage but no dedicated KML test.
+  KML 1 and covered by dedicated end-to-end tests; surface sew also has a dedicated end-to-end test (open and solid modes).
 - The standalone MCP owns a headless document; live Desktop/Quest co-editing
   continues to use the existing authenticated session bridge.
