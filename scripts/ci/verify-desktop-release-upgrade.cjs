@@ -13,13 +13,13 @@ const { Readable, Transform } = require("node:stream");
 const BRANCH = "codex/desktop-release-upgrade-qa";
 const BASE = "f0010ef8bfca9bc7b86889bd63322f2060e59288";
 const REPOSITORY = "JackoPeru/Kreoda";
-const OLD_VERSION = "0.1.1";
-const NEW_VERSION = "0.1.2";
+const OLD_VERSION = "0.1.2";
+const NEW_VERSION = "0.1.3";
 const OLD_SETUP_URL = "https://github.com/" + REPOSITORY + "/releases/download/v" + OLD_VERSION + "/Kreoda-Setup.exe";
-const OLD_SETUP_BYTES = 255394904;
-const OLD_SETUP_SHA256 = "bc50ecc3c2ccf2e43cae42356fd17251281feab1f7925736efb0223966391bf6";
+const OLD_SETUP_BYTES = 255395928;
+const OLD_SETUP_SHA256 = "43734941fd44fc0c8956ba583a9f28c3508188ec4ac8a606d19ded754cf46aec";
 const UPDATE_SETUP_BYTES = 255395928;
-const UPDATE_SETUP_SHA256 = "43734941fd44fc0c8956ba583a9f28c3508188ec4ac8a606d19ded754cf46aec";
+const UPDATE_SETUP_SHA256 = "aa6e26462c6db6a5c2143a424a7ea54d437d371fd54dd8c3a8efd012a7665930";
 const TOTAL_TIMEOUT_MS = 45 * 60 * 1000;
 let deadline = 0;
 let stage = "guard";
@@ -74,7 +74,7 @@ function guardRunner() {
   "expected Kreoda Desktop checkout is incomplete");
   const packageJson = JSON.parse(fs.readFileSync(path.join(root, "apps", "desktop", "package.json"), "utf8"));
   requireThat(packageJson.name === "@kreoda/desktop" && packageJson.version === NEW_VERSION,
-    "checkout Desktop package is not the pinned 0.1.2 source");
+    "checkout Desktop package is not the pinned " + NEW_VERSION + " source");
 
   const head = git(root, ["rev-parse", "HEAD"]);
   const origin = git(root, ["remote", "get-url", "origin"]);
@@ -590,14 +590,14 @@ async function main() {
     stage = "prepare isolated hosted temp";
     await fsp.mkdir(scratch, { recursive: false });
     scratchReady = true;
-    const oldSetup = path.join(scratch, "Kreoda-Setup-0.1.1.exe");
+    const oldSetup = path.join(scratch, "Kreoda-Setup-" + OLD_VERSION + ".exe");
     const profile = path.join(scratch, "profile");
 
-    stage = "download pinned public 0.1.1 installer";
-    await downloadPinned(OLD_SETUP_URL, oldSetup, OLD_SETUP_BYTES, OLD_SETUP_SHA256, "public 0.1.1 installer");
-    console.log("[EVENT] public installer 0.1.1 bytes=" + OLD_SETUP_BYTES + " sha256=" + OLD_SETUP_SHA256);
+    stage = "download pinned public " + OLD_VERSION + " installer";
+    await downloadPinned(OLD_SETUP_URL, oldSetup, OLD_SETUP_BYTES, OLD_SETUP_SHA256, "public " + OLD_VERSION + " installer");
+    console.log("[EVENT] public installer " + OLD_VERSION + " bytes=" + OLD_SETUP_BYTES + " sha256=" + OLD_SETUP_SHA256);
 
-    stage = "install public 0.1.1 on empty hosted runner";
+    stage = "install public " + OLD_VERSION + " on empty hosted runner";
     preserveScratch = true;
     const setupStartedAt = Date.now();
     const installer = spawn(oldSetup, ["--silent"], {
@@ -610,9 +610,9 @@ async function main() {
     preserveScratch = false;
     const oldInstall = await waitForInstalledVersion(target.installRoot, OLD_VERSION, false, 8 * 60 * 1000);
     await settleLifecycleProcess(oldInstall.paths.exe, setupStartedAt, "--squirrel-install", OLD_VERSION);
-    console.log("[EVENT] Squirrel 0.1.1 package and packages/RELEASES verified");
+    console.log("[EVENT] Squirrel " + OLD_VERSION + " package and packages/RELEASES verified");
 
-    stage = "load pinned Playwright and launch installed 0.1.1";
+    stage = "load pinned Playwright and launch installed " + OLD_VERSION;
     await fsp.mkdir(profile, { recursive: false });
     const desktopRequire = createRequire(path.join(target.root, "apps", "desktop", "package.json"));
     const { _electron: electron } = desktopRequire("@playwright/test");
@@ -644,11 +644,11 @@ async function main() {
       await sha256File(updateSetup) === UPDATE_SETUP_SHA256,
     "in-app update installer did not match pinned bytes and SHA256");
     requireThat(!fs.existsSync(versionPaths(target.installRoot, NEW_VERSION).appRoot),
-      "0.1.2 appeared before the approved close-to-install action");
+      NEW_VERSION + " appeared before the approved close-to-install action");
     requireThat(inspectVersion(target.installRoot, OLD_VERSION) !== null,
-      "0.1.1 package was not still installed before upgrade approval");
+      OLD_VERSION + " package was not still installed before upgrade approval");
     console.log("[EVENT] updater download bytes=" + UPDATE_SETUP_BYTES +
-      " sha256=" + UPDATE_SETUP_SHA256 + "; 0.1.2 not installed");
+      " sha256=" + UPDATE_SETUP_SHA256 + "; " + NEW_VERSION + " not installed");
 
     stage = "approve verified updater install on app close";
     preserveScratch = true;
@@ -656,17 +656,17 @@ async function main() {
     const upgradeStartedAt = Date.now();
     await closePackaged(currentApp);
     currentApp = null;
-    console.log("[EVENT] 0.1.1 closed normally; built-in updater launched verified Setup");
+    console.log("[EVENT] " + OLD_VERSION + " closed normally; built-in updater launched verified Setup");
 
-    stage = "wait for complete 0.1.2 Squirrel install and hook";
+    stage = "wait for complete " + NEW_VERSION + " Squirrel install and hook";
     const newInstall = await waitForInstalledVersion(target.installRoot, NEW_VERSION, true, 15 * 60 * 1000);
     preserveScratch = false;
     requireThat(newInstall.shortcut.modifiedAt >= upgradeStartedAt - 5000,
-      "0.1.2 Start Menu hook did not create or refresh its shortcut during this upgrade");
+      NEW_VERSION + " Start Menu hook did not create or refresh its shortcut during this upgrade");
     await settleLifecycleProcess(oldInstall.paths.exe, upgradeStartedAt, "--squirrel-obsolete", OLD_VERSION);
-    console.log("[EVENT] Squirrel 0.1.2 app.asar/RELEASES and Start Menu shortcut verified");
+    console.log("[EVENT] Squirrel " + NEW_VERSION + " app.asar/RELEASES and Start Menu shortcut verified");
 
-    stage = "launch installed 0.1.2 and verify Home";
+    stage = "launch installed " + NEW_VERSION + " and verify Home > Settings update check";
     const newRuntime = await launchPackaged(
       electron,
       newInstall.paths.exe,
@@ -678,14 +678,38 @@ async function main() {
     );
     currentApp = newRuntime.app;
     console.log("[EVENT] packaged runtime " + newRuntime.identity.version + " home-ready PID=" + newRuntime.pid);
+
+    stage = "verify Home Settings manual current update status";
+    const settingsNav = newRuntime.window.getByTestId("home-nav-impostazioni");
+    await settingsNav.click({ timeout: Math.min(30000, remainingMs()) });
+    const settingsDialog = newRuntime.window.getByTestId("settings-dialog");
+    await settingsDialog.waitFor({ state: "visible", timeout: Math.min(30000, remainingMs()) });
+    const language = newRuntime.window.getByTestId("settings-language");
+    await language.selectOption("it", { timeout: Math.min(30000, remainingMs()) });
+    requireThat(await newRuntime.window.locator("html").getAttribute("lang") === "it",
+      "Settings did not apply Italian for the manual update check");
+    const checkUpdates = newRuntime.window.getByTestId("settings-check-updates");
+    requireThat(await checkUpdates.innerText() === "Controlla aggiornamenti",
+      "Home Settings did not expose the Italian update-check button");
+    await checkUpdates.click({ timeout: Math.min(30000, remainingMs()) });
+    const updateStatus = newRuntime.window.getByTestId("settings-update-status");
+    const currentStatus = await waitFor("reachable update feed and Italian current status", async () => {
+      const text = await updateStatus.textContent().catch(() => null);
+      return text === "Kreoda è aggiornata." ? text : null;
+    }, Math.min(60000, remainingMs()));
+    requireThat(currentStatus === "Kreoda è aggiornata.",
+      "manual update check did not reach the feed and report the Italian current status");
+    console.log("[EVENT] Home Settings manual update check reached feed and returned current; Italian status verified");
+
     const finalShortcut = await readStartMenuShortcut(target.installRoot, NEW_VERSION);
-    requireThat(finalShortcut !== null, "Start Menu shortcut no longer targets installed 0.1.2 through Squirrel");
+    requireThat(finalShortcut !== null, "Start Menu shortcut no longer targets installed " + NEW_VERSION + " through Squirrel");
     requireThat(finalShortcut.modifiedAt >= upgradeStartedAt - 5000,
       "final Start Menu shortcut is not from this upgrade lifecycle");
     console.log("[EVENT] Start Menu shortcut reads valid for " + NEW_VERSION + ": " + path.basename(finalShortcut.target));
     await closePackaged(currentApp);
     currentApp = null;
-    console.log("[PASS] real public-installer in-app upgrade completed on hosted Windows x64");
+    console.log("[PASS] real public-installer " + OLD_VERSION + " to " + NEW_VERSION +
+      " in-app upgrade completed on hosted Windows x64");
   } finally {
     if (currentApp) {
       try {

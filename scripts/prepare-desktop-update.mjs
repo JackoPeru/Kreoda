@@ -8,6 +8,11 @@ const repo = fileURLToPath(new URL("../", import.meta.url));
 const desktop = path.join(repo, "apps", "desktop");
 const repositoryUrl = "https://github.com/JackoPeru/Kreoda";
 const packagedFiles = new Set([".vite", "assets", "dist", "node_modules", "package.json"]);
+const homeAssetFiles = new Set([
+  "reference-home.mp4",
+  "reference-home-poster.png",
+  "quote-mountains.png",
+]);
 
 function requireInside(root, target) {
   const relative = path.relative(root, target);
@@ -142,8 +147,11 @@ async function prepare() {
     ));
     const config = await loader.default(desktop);
     config.packagerConfig.ignore = (file) => {
-      const firstPart = file.split(/[\\/]+/).find(Boolean);
-      return Boolean(firstPart && !packagedFiles.has(firstPart));
+      const parts = file.split(/[\\/]+/).filter(Boolean);
+      const firstPart = parts[0];
+      if (firstPart && !packagedFiles.has(firstPart)) return true;
+      if (parts[0] !== "dist" || parts[1] !== "home" || parts[2] !== "assets") return false;
+      return parts.length > 3 && (parts.length !== 4 || !homeAssetFiles.has(parts[3]));
     };
     loader.registerForgeConfigForDirectory(desktop, config);
 
