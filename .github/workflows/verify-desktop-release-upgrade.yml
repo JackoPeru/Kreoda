@@ -1,0 +1,43 @@
+name: verify-desktop-release-upgrade
+
+on:
+  push:
+    branches:
+      - codex/desktop-release-upgrade-qa
+    paths:
+      - .github/workflows/verify-desktop-release-upgrade.yml
+      - scripts/ci/verify-desktop-release-upgrade.cjs
+
+permissions:
+  contents: read
+
+jobs:
+  public-release-upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 55
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v4
+        with:
+          run_install: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install frozen Desktop test dependencies
+        shell: pwsh
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: pnpm install --frozen-lockfile --filter @kreoda/desktop...
+
+      - name: Verify public 0.1.1 to 0.1.2 in-app upgrade
+        timeout-minutes: 48
+        shell: pwsh
+        run: node scripts/ci/verify-desktop-release-upgrade.cjs
