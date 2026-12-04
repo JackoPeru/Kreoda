@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "../src/features/evaluate.h"
 #include "../src/features/primitives/primitives.h"
 #include "../src/features/thread/thread.h"
 #include "../src/model/shapes.h"
@@ -28,6 +29,12 @@ TEST(Thread, ExternalSweptThreadIsValidAndIncreasesMinorCylinder) {
   EXPECT_GT(after.bboxMm[3] - after.bboxMm[0], 9.0);
   EXPECT_NEAR(after.bboxMm[2], 0.0, 0.01);
   EXPECT_NEAR(after.bboxMm[5], 6.0, 0.01);
+  // Parametric dependency: changing the minor cylinder height rebuilds the
+  // thread through the feature DAG.
+  ASSERT_TRUE(kreoda::RebuildFeature("rod-minor", "heightMm", 7.0, &error)) << error;
+  kreoda::ShapeRecord rebuilt;
+  ASSERT_TRUE(kreoda::ShapeStore::instance().get("rod-thread", &rebuilt));
+  EXPECT_NEAR(rebuilt.bboxMm[5], 7.0, 0.01);
 }
 
 TEST(Thread, InvalidParametersFailWithoutCreatingAFeature) {

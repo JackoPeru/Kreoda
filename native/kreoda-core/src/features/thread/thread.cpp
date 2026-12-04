@@ -68,20 +68,16 @@ TopoDS_Wire ProfileWire(const gp_Pnt& start, const gp_Vec& radial,
 
 }  // namespace
 
-bool CreateThreadFeature(const std::string& featureId, const std::string& targetId,
-                         double majorDiameterMm, double pitchMm, double lengthMm,
-                         bool internal, double centerXMm, double centerYMm,
-                         std::string* error) {
+namespace {
+
+bool BuildThreadResult(const ShapeRecord& target, double majorDiameterMm,
+                       double pitchMm, double lengthMm, bool internal,
+                       double cx, double cy, TopoDS_Shape* out,
+                       std::string* error) {
   auto fail = [&](const std::string& message) {
     if (error) *error = message;
     return false;
   };
-  if (featureId.empty() || targetId.empty()) return fail("featureId and targetId are required");
-  if (!(majorDiameterMm > 0 && pitchMm > 0 && lengthMm > 0))
-    return fail("major diameter, pitch and length must be positive");
-  if (!CheckNewId(featureId, error)) return false;
-  ShapeRecord target;
-  if (!GetCurrentShapeRecord(targetId, &target, error)) return false;
   if (target.shape.IsNull()) return fail("thread target has no geometry");
   Bnd_Box box;
   BRepBndLib::AddOptimal(target.shape, box, false, false);
@@ -97,14 +93,10 @@ bool CreateThreadFeature(const std::string& featureId, const std::string& target
   const double minorR = std::max(0.25, majorR - 0.61343 * pitchMm);
   const double baseR = internal ? majorR : minorR;
   const double apexR = internal ? minorR : majorR;
-  const double cx = centerXMm;
-  const double cy = centerYMm;
-
   try {
     const double turns = length / pitchMm;
     const int segments = std::max(16, static_cast<int>(std::ceil(turns * 24.0)));
     TopoDS_Wire spine = HelixWire(baseR, pitchMm, length, cx, cy, zMin, segments);
-    // Analytic tangent at the start of the helix.
     gp_Vec tangent(-baseR * kTwoPi / pitchMm, 0, 1);
     tangent.Normalize();
     gp_Vec radial(1, 0, 0);
@@ -112,8 +104,6 @@ bool CreateThreadFeature(const std::string& featureId, const std::string& target
     TopoDS_Wire profile = ProfileWire(start, radial, tangent, baseR, apexR,
                                       pitchMm, internal);
     BRepOffsetAPI_MakePipeShell pipe(spine);
-    // Frenet frame follows the helix tangent/normal, keeping the triangular
-    // profile radial around the full circumference.
     pipe.SetMode(Standard_True);
     pipe.Add(profile, Standard_False, Standard_False);
     pipe.Build();
@@ -136,15 +126,75 @@ bool CreateThreadFeature(const std::string& featureId, const std::string& target
     TopoDS_Shape result = fuse.Shape();
     if (result.IsNull() || !BRepCheck_Analyzer(result, true).IsValid())
       return fail("thread result is not a valid B-Rep solid");
-    const std::vector<double> params = {majorDiameterMm, pitchMm, length, internal ? 1.0 : 0.0};
-    return CommitSingleFeature(featureId, "Thread", params, {targetId},
-                               "center=" + std::to_string(cx) + "," + std::to_string(cy),
-                               result, error);
+    *out = result;
+    return true;
   } catch (const Standard_Failure& f) {
     return fail(std::string("thread kernel exception: ") + f.what());
   } catch (const std::exception& e) {
     return fail(std::string("thread failed: ") + e.what());
   }
+}
+
+std::string CenterRef(double cx, double cy) {
+  return "center=" + std::to_string(cx) + "," + std::to_string(cy);
+}
+
+}  // namespace
+
+bool CreateThreadFeature(const std::string& featureId, const std::string& targetId,
+                         double majorDiameterMm, double pitchMm, double lengthMm,
+                         bool internal, double centerXMm, double centerYMm,
+                         std::string* error) {
+  if (featureId.empty() || targetId.empty()) {
+    if (error) *error = "featureId and targetId are required";
+    return false;
+  }
+  if (!(majorDiameterMm > 0 && pitchMm > 0 && lengthMm > 0)) {
+    if (error) *error = "major diameter, pitch and length must be positive";
+    return false;
+  }
+  if (!CheckNewId(featureId, error)) return false;
+  ShapeRecord target;
+  if (!GetCurrentShapeRecord(targetId, &target, error)) return false;
+  TopoDS_Shape result;
+  if (!BuildThreadResult(target, majorDiameterMm, pitchMm, lengthMm, internal,
+                         centerXMm, centerYMm, &result, error))
+    return false;
+  const std::vector<double> params = {majorDiameterMm, pitchMm, lengthMm,
+                                      internal ? 1.0 : 0.0};
+  return CommitSingleFeature(featureId, "Thread", params, {targetId},
+                             CenterRef(centerXMm, centerYMm), result, error);
+}
+
+bool RebuildThreadFromStore(const std::string& featureId, std::string* error) {
+  ShapeRecord rec;
+  if (!ShapeStore::instance().get(featureId, &rec)) {
+    if (error) *error = "unknown thread feature " + featureId;
+    return false;
+  }
+  if (rec.type != "Thread" || rec.paramsMm.size() != 4 || rec.dependsOn.size() != 1) {
+    if (error) *error = "cannot rebuild " + rec.type;
+    return false;
+  }
+  ShapeRecord target;
+  if (!GetCurrentShapeRecord(rec.dependsOn[0], &target, error)) return false;
+  double cx = 0, cy = 0;
+  const auto pos = rec.refExtra.find("center=");
+  if (pos != std::string::npos) {
+    const auto comma = rec.refExtra.find(',', pos);
+    try {
+      cx = std::stod(rec.refExtra.substr(pos + 7, comma - (pos + 7)));
+      cy = std::stod(rec.refExtra.substr(comma + 1));
+    } catch (...) {
+      return false;
+    }
+  }
+  TopoDS_Shape result;
+  if (!BuildThreadResult(target, rec.paramsMm[0], rec.paramsMm[1], rec.paramsMm[2],
+                         rec.paramsMm[3] != 0, cx, cy, &result, error))
+    return false;
+  return CommitShape(featureId, "Thread", rec.paramsMm, rec.dependsOn, rec.refExtra,
+                     result, nullptr, false, error);
 }
 #else
 

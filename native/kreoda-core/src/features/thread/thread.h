@@ -13,4 +13,6 @@ bool CreateThreadFeature(const std::string& featureId, const std::string& target
                          bool internal, double centerXMm, double centerYMm,
                          std::string* error);
 
+bool RebuildThreadFromStore(const std::string& featureId, std::string* error);
+
 }  // namespace kreoda

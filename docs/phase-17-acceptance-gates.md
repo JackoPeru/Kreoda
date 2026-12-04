@@ -22,7 +22,7 @@ A claim is listed as PASS only with a command/run in this session.
 | 11 | MCP schema budget | 976 `kreoda-proxy-v1` tokens (<1000); tokenizer identified | PASS (proxy metric) |
 | 12 | CLI headless | `kreoda eval/validate/print-check/render/export/bench` executed | PASS |
 | 13 | Kernel benchmark ≥50 tasks | 50/50, holdout 2/2; report in `docs/benchmarks/` | PASS |
-| 14 | Existing native regressions | CTest **454/454**, 33.94 s | PASS |
+| 14 | Existing native regressions | CTest **454/454**, 32.64 s | PASS |
 | 15 | Existing .NET clients | 479/479 (SessionClient 204, ModelingAgent 94, HermesBridge 148, Benchmark 33) | PASS |
 | 15b | Existing Desktop unit tests | 688/688 across 103 files (Node localstorage file + `--no-file-parallelism`) | PASS |
 | 15c | Protocol / command schema | 75/75 and 34/34 | PASS |
@@ -53,6 +53,7 @@ A claim is listed as PASS only with a command/run in this session.
 
 The overall verdict is therefore **NO-GO** under the mission's own rule that any
 unverified fundamental requirement prevents a complete GO.
+
 
 
 

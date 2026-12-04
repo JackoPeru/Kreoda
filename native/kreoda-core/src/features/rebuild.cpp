@@ -8,6 +8,7 @@
 #include "features/extrusion/extrude.h"
 #include "features/fillet/fillet.h"
 #include "features/shell/shell.h"
+#include "features/thread/thread.h"
 #include "features/hole/hole.h"
 #include "features/instance/instance.h"
 #include "features/mirror/mirror.h"
@@ -111,6 +112,7 @@ bool RebuildNodeFromStore(const std::string& featureId, std::string* error) {
     return RebuildFilletFromStore(featureId, error);
   }
   if (rec.type == "Shell") return RebuildShellFromStore(featureId, error);
+  if (rec.type == "Thread") return RebuildThreadFromStore(featureId, error);
   if (rec.type == "Instance") {
     return RebuildInstanceFromStore(featureId, error);
   }
