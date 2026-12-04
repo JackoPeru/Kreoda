@@ -1,0 +1,161 @@
+# Headless installation — Windows and Ubuntu Server
+
+Kreoda headless requires **Node.js 22+**, the **native OCCT core**, and no
+Electron, display server or GPU. The core is the same `kreoda-core` binary used
+by Desktop; the headless package is a client of it.
+
+## 1. Build the native core
+
+### Windows (verified on this machine)
+
+Prerequisites: Visual Studio 2022 C++ tools, CMake ≥ 3.28, vcpkg (manifest mode
+with the committed baseline), Node.js 22+.
+
+```powershell
+cd <repo>
+cmake -S native/kreoda-core -B native/kreoda-core/build `
+  -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake `
+  -DVCPKG_TARGET_TRIPLET=x64-windows-release `
+  -DCMAKE_BUILD_TYPE=Release
+cmake --build native/kreoda-core/build --config Release
+.\native\kreoda-core\build\Release\kreoda-core.exe --self-test
+```
+
+The Release directory contains the OCCT DLLs. `KREODA_CORE` can point to the exe
+from anywhere; otherwise `kreoda` searches `native/kreoda-core/build/Release`,
+`build/`, and the CLI directory.
+
+### Ubuntu Server 22.04/24.04 (source path; not executed on this host)
+
+```bash
+sudo apt update
+sudo apt install -y build-essential cmake ninja-build git curl unzip pkg-config \
+  libgl1-mesa-dev libx11-dev libxext-dev libxrender-dev libxi-dev \
+  libxfixes-dev libxrandr-dev libxcursor-dev libfontconfig1-dev \
+  libfreetype6-dev libpng-dev libtbb-dev
+# Install vcpkg once; the manifest pins OCCT 8.0.1, flatbuffers, gtest,
+# lib3mf, minizip-ng, nlohmann-json, Eigen and Boost.
+git clone https://github.com/microsoft/vcpkg.git ~/vcpkg
+~/vcpkg/bootstrap-vcpkg.sh
+cmake -S native/kreoda-core -B native/kreoda-core/build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_TOOLCHAIN_FILE=$HOME/vcpkg/scripts/buildsystems/vcpkg.cmake
+cmake --build native/kreoda-core/build
+./native/kreoda-core/build/kreoda-core --self-test
+```
+
+Do not use `-DKREODA_ALLOW_STUB_CORE=ON` for a real deployment; that builds a
+non-CAD stub and is intentionally gated.
+
+## 2. Install the headless package
+
+From the repository (the package is TypeScript, no native Node addons):
+
+```bash
+node --version            # >= 22
+node node_modules/typescript/bin/tsc -p packages/agent/tsconfig.json
+node packages/agent/bin/kreoda.mjs --version
+```
+
+For a system command:
+
+```bash
+sudo ln -s "$PWD/packages/agent/bin/kreoda.mjs" /usr/local/bin/kreoda
+sudo chmod +x packages/agent/bin/kreoda.mjs
+export KREODA_CORE="$PWD/native/kreoda-core/build/Release/kreoda-core"   # Windows
+# export KREODA_CORE="$PWD/native/kreoda-core/build/kreoda-core"         # Linux
+```
+
+In production, package `packages/agent/dist`, `packages/agent/bin`, the native
+core and its shared libraries together. Keep the core directory writable only by
+the service user; the headless layer writes projects/artifacts through checked
+paths.
+
+## 3. First model and checks
+
+```bash
+kreoda spec
+kreoda eval packages/agent/examples/enclosure.kml \
+  --project ./enclosure.icad --out . --json
+kreoda validate ./enclosure.icad --json
+kreoda inspect ./enclosure.icad summary --json
+kreoda print-check ./enclosure.icad --profile bambu-x1c --material pla \
+  --visual ./print-map.png --json
+kreoda export ./enclosure.icad --format step --out ./enclosure.step
+kreoda render ./enclosure.icad --out ./views.png --views iso,front,top,right
+kreoda render ./enclosure.icad --out ./blueprint.svg --blueprint
+```
+
+Exit codes: `0` success; `2` validation/assert failure; `3` usage; `4` CAD
+execution; `5` IO; `6` agent provider failure.
+
+## 4. MCP configuration
+
+Use `node /absolute/path/packages/agent/bin/kreoda.mjs mcp
+--project /absolute/path/model.icad --workdir /absolute/path/work`.
+See `clients/mcp/` for Claude Code/Desktop, Codex, Hermes and generic
+OpenAI-compatible examples. The server speaks MCP over stdio; it never opens a
+network listener by default.
+
+Security defaults:
+
+- reads are limited to explicit paths; generated artifacts must stay under the
+  configured workdir unless `--allow-outside` is passed deliberately;
+- KML cannot execute shell commands, read arbitrary files or make network calls;
+- source/statement/iteration/points/hole limits are enforced;
+- no credentials are written to project state or tool results.
+
+## 5. Long-running service (Ubuntu example)
+
+```ini
+# /etc/systemd/system/kreoda-mcp.service
+[Unit]
+Description=Kreoda headless MCP
+After=network.target
+
+[Service]
+User=kreoda
+WorkingDirectory=/srv/kreoda
+Environment=KREODA_CORE=/srv/kreoda/native/kreoda-core/build/kreoda-core
+Environment=KREODA_MCP_PROJECT=/srv/kreoda/projects/model.icad
+ExecStart=/usr/bin/node /srv/kreoda/packages/agent/bin/kreoda.mjs mcp --workdir /srv/kreoda/projects
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/srv/kreoda/projects
+
+[Install]
+WantedBy=multi-user.target
+```
+
+MCP over stdio is normally launched by the agent host (Claude Code, Codex,
+Hermes), not exposed as a public TCP service. For LAN/Quest collaboration use
+the existing authenticated Kreoda session bridge; do not expose an
+unauthenticated MCP socket.
+
+## 6. Offline use
+
+The core, KML, validation, renderer and exporter require no network. The only
+network feature is the optional OpenAI-compatible agent provider
+(`KREODA_LLM_BASE_URL`), which can point to a local llama.cpp/Ollama/vLLM
+endpoint. MCP clients that support local tools work offline.
+
+## 7. Verification commands
+
+```bash
+# AI layer
+node --test --test-concurrency=1 packages/agent/dist/test/
+
+# Native kernel (after a test build)
+ctest -C Release --output-on-failure -j 4
+
+# Managed clients (existing Desktop/Quest/Hermes contracts)
+node scripts/run-dotnet-tests.mjs
+
+# Kernel benchmark (50 tasks)
+node packages/agent/bin/kreoda.mjs bench kernel --out ./bench-results/kernel
+```
+
+Known gates not covered by this document: a real Ubuntu Server run, a live LLM
+agent run, external GUI MCP clients, and physical Desktop/Quest interaction.

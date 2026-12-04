@@ -1,0 +1,27 @@
+kml 1
+units(mm)
+
+# Parametric electronics enclosure with a lid interface.
+width = 110
+depth = 70
+height = 35
+wall = 2.5
+radius = 4
+hole_d = 3
+
+body =
+  box(width, depth, height)
+  |> fillet(edges.vertical, r=radius)
+  |> shell(t=wall, open=faces.top)
+  |> holes(d=hole_d, at=[(-45,-28),(45,-28),(-45,28),(45,28)], face=faces.bottom) @enclosure
+
+assert valid(body)
+assert width(body) == 110mm
+assert depth(body) == 70mm
+assert height(body) == 35mm
+assert thickness(body) >= 2.4mm
+assert hole_count(body) == 4
+assert diameter(holes(d=3)) == 3mm
+
+export(body, "enclosure.step")
+render(body, path="enclosure.png", views=["iso","front","top","right"], width=1400, height=1000)

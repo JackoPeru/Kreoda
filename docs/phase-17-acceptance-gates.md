@@ -1,0 +1,55 @@
+# Phase 17 — acceptance gates (GO / NO-GO)
+
+Date: 2026-12-04. Host: Windows 11 x64, OCCT 8.0.1, Node 26.12.1, .NET 10.0.404.
+A claim is listed as PASS only with a command/run in this session.
+
+## Verified software gates
+
+| # | Gate | Evidence | Verdict |
+|---|---|---|---|
+| 1 | KML lexer/parser/AST/compiler/runtime | 4/4 KML unit tests + 50/50 kernel tasks | PASS |
+| 2 | Atomic transaction + rollback on failed assert | `kernel.test.ts` rollback test; revision/features unchanged | PASS |
+| 3 | Incremental parameter edit preserves IDs/history | `kernel.test.ts`; hole 8→10, same feature id | PASS |
+| 4 | Semantic persistent selectors | selector test (`faces.top`, plane, +Z); 50 tasks use vertical/top/hole selectors | PASS |
+| 5 | B-Rep validation, measurement, interference | native CTest + `validateModel`; 50 kernel tasks | PASS |
+| 6 | CPU PNG rendering (no GPU/Electron) | render test checks PNG signature; 4-view demo generated | PASS |
+| 7 | SVG blueprint | `--blueprint` produced 82,526-byte SVG for the enclosure | PASS |
+| 8 | Export verification STEP/STL/3MF/OBJ/GLB | kernel tasks E43–E46 + independent parse/re-import | PASS |
+| 9 | 3D print checks | enclosure demo: 0 errors/1 warning/2 info, mass estimate, visual map | PASS |
+| 10 | MCP stdio with 5 tools | raw MCP test: initialize/list/spec/model/inspect/transaction | PASS |
+| 11 | MCP schema budget | 976 `kreoda-proxy-v1` tokens (<1000); tokenizer identified | PASS (proxy metric) |
+| 12 | CLI headless | `kreoda eval/validate/print-check/render/export/bench` executed | PASS |
+| 13 | Kernel benchmark ≥50 tasks | 50/50, holdout 2/2; report in `docs/benchmarks/` | PASS |
+| 14 | Existing native regressions | CTest **452/452**, 32.63 s | PASS |
+| 15 | Existing .NET clients | 479/479 (SessionClient 204, ModelingAgent 94, HermesBridge 148, Benchmark 33) | PASS |
+| 15b | Existing Desktop unit tests | 688/688 across 103 files (Node localstorage file + `--no-file-parallelism`) | PASS |
+| 15c | Protocol / command schema | 75/75 and 34/34 | PASS |
+| 16 | Native visibility regression | 2/2 `FeatureVisibility.*`; hidden tool excluded from export | PASS |
+| 17 | AI-layer tests | 16/16 | PASS |
+
+## Blocked / not verified
+
+| # | Gate | Why blocked | Consequence |
+|---|---|---|---|
+| 18 | Live autonomous agent benchmark | No `KREODA_LLM_*`/OpenAI/Hermes endpoint or credentials on this host | Agent harness exercised only with `ScriptedProvider`; **no agentic success rate is claimed** |
+| 19 | Ubuntu Server headless run | No WSL distro and no Docker on this host | Linux source build instructions provided; gate open |
+| 20 | External GUI MCP clients (Claude Code/Desktop, Codex, Hermes live) | Not installed/configured in this environment | raw MCP protocol harness passes; client-specific acceptance open |
+| 21 | Live Desktop/Quest co-editing with headless MCP | Standalone server owns a different document by design; live bridge is the existing authenticated Hermes/session path | No simultaneous live-session claim |
+| 22 | Real helical threads | No native thread feature; KML fails explicitly | Thread requirement **not met** |
+| 23 | Full KML coverage of surface loft/sweep/offset | Native features exist (CTest) but are not all lowered in KML 1 | Partial; documented |
+| 24 | Physical Desktop/Quest interaction | Hardware/headset not part of this run | Unchanged from prior phases |
+| 25 | Forma same-model head-to-head | Requires building Forma + identical model credentials/budgets | Not claimed |
+
+## Verdict
+
+- **GO** for the implemented headless AI layer: KML, transacted B-Rep modelling,
+  semantic inspection, deterministic validation, CPU rendering, independent
+  export verification, print checks, MCP, CLI and a 50-task kernel benchmark.
+- **NO-GO for full mission acceptance**: gates 18–22 (live agent, Ubuntu,
+  external clients, live collaboration, threads) are not satisfied. They are
+  documented rather than fabricated.
+
+The overall verdict is therefore **NO-GO** under the mission's own rule that any
+unverified fundamental requirement prevents a complete GO.
+
+

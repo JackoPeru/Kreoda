@@ -1,0 +1,79 @@
+# Kreoda — LLM technical index
+
+> AI-first headless CAD built on OpenCASCADE 8.0.1 B-Rep, OCAF/TNaming, typed
+> commands and transactions. KML 1 is the original declarative modelling
+> language. No Forma source or grammar is used.
+
+## Start here
+
+- [Architecture and build spec](KREODA_ARCHITECTURE_AND_BUILD_SPEC.md)
+- [Phase 17 headless architecture](docs/phase-17-ai-first-headless-architecture.md)
+- [KML 1 specification](docs/kml-spec.md)
+- [KML EBNF](docs/grammar/kml.ebnf)
+- [KML GBNF for constrained decoding](docs/grammar/kml.gbnf)
+- [Headless installation](docs/headless-install.md)
+- [Agent skill](docs/skills/kreoda-cad/SKILL.md)
+- [AGENTS.md](AGENTS.md)
+- [Kreoda vs Forma](docs/kreoda-vs-forma.md)
+- [Acceptance gates](docs/phase-17-acceptance-gates.md)
+
+## Commands
+
+```bash
+kreoda spec [topic] [--json]
+kreoda compile model.kml [--json]
+kreoda eval model.kml --project model.icad [--incremental] [--json]
+kreoda inspect model.icad summary --json
+kreoda validate model.icad --json
+kreoda print-check model.icad --profile bambu-x1c --material pla --json
+kreoda render model.icad --out preview.png --views iso,front,top,right
+kreoda render model.icad --out blueprint.svg --blueprint
+kreoda export model.icad --format step --out part.step
+kreoda mcp --project model.icad --workdir .
+kreoda agent "task" --project model.icad --model <openai-compatible-model>
+kreoda bench kernel --json
+kreoda bench agent --json
+```
+
+Entry point: `packages/agent/bin/kreoda.mjs` (Node 22+). Native core:
+`kreoda-core` / `kreoda-core.exe` (OCCT). No Electron or GPU required.
+
+## MCP tools (5)
+
+- `model` — atomic KML execution, asserts, optional analysis
+- `inspect` — B-Rep summary/measures/selectors
+- `transaction` — begin/commit/rollback/undo/redo/checkpoint/restore/status
+- `export` — verified STEP/STL/3MF/OBJ/GLTF/GLB/ICAD, CPU render/blueprint
+- `spec` — progressive docs
+
+MCP schema: 976 `kreoda-proxy-v1` tokens (explicitly not a BPE tokenizer);
+Forma's published schema is 900 `o200k` tokens — different tokenizers, no
+equivalence claimed.
+
+## Invariants
+
+- B-Rep is canonical; meshes are derived.
+- Persistent OCAF IDs, never array indices.
+- One KML program = one atomic native transaction and undo group.
+- Deterministic kernel checks; LLM output is never an oracle.
+- Exports are verified by independent parsing and a fresh-kernel re-import.
+
+## Status
+
+- Kernel benchmark: 50/50 (2/2 holdout), Windows 11, OCCT 8.0.1.
+- AI layer tests: 16/16.
+- Native CTest: 452/452 (including the new visibility regression).
+- .NET regression: 479/479; Desktop unit: 688/688; protocol 75/75; command schema 34/34.
+- Live LLM agent benchmark: BLOCKED (no endpoint/credentials).
+- Ubuntu Server execution: BLOCKED (no WSL/Docker on the test host; source
+  instructions provided).
+
+## Honest limits
+
+Helical threads are not implemented; `threaded_hole` fails explicitly. Surface
+loft/sweep/offset are not all exposed in KML 1. Standalone MCP is a headless
+session, not the live Desktop/Quest session bridge. Blueprint HLR is
+raster-approximate. Overhang/bridge/stability are heuristics; mass with infill is
+not modelled.
+
+

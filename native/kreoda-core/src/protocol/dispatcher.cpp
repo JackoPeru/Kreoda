@@ -419,6 +419,7 @@ std::string feature_list_body() {
     }
     os << "}";
     os << ",\"refExtra\":\"" << escape(rec.refExtra) << "\"";
+    os << ",\"hidden\":" << (DocumentStore::instance().isFeatureHidden(rec.featureId) ? "true" : "false");
     BodyRecord owningBody;
     if (BodyStore::instance().bodyForFeature(rec.featureId,&owningBody)) {
       os << ",\"bodyId\":\"" << escape(owningBody.bodyId) << "\""
@@ -1764,6 +1765,20 @@ static std::vector<uint8_t> handle_command_typed(const Json& requestJson) {
         return make_response(requestId,"error",error_body("BODY_VISIBILITY_FAILED",error));
       if (!OcafLive::instance().InTransaction()) DocumentStore::instance().commit();
       return make_response(requestId,"ok","\"bodyId\":\""+escape(bodyId)+"\",\"visible\":"+(visible?"true":"false"));
+    }
+    case kSetFeatureVisibility: {
+      const std::string featureId=json_string_field(requestJson,"featureId","");
+      if (featureId.empty() || !ShapeStore::ValidFeatureId(featureId) ||
+          !requestJson.contains("visible") || !requestJson.at("visible").is_boolean())
+        return make_response(requestId,"error",error_body("BAD_PARAMS","featureId and boolean visible required"));
+      if (!ShapeStore::instance().contains(featureId) &&
+          !SketchStore::instance().contains(featureId) &&
+          !DatumStore::instance().contains(featureId))
+        return make_response(requestId,"error",error_body("NOT_FOUND",featureId));
+      const bool visible=requestJson.at("visible").get<bool>();
+      DocumentStore::instance().setFeatureHidden(featureId,!visible);
+      if (!OcafLive::instance().InTransaction()) DocumentStore::instance().commit();
+      return make_response(requestId,"ok","\"featureId\":\""+escape(featureId)+"\",\"visible\":"+(visible?"true":"false"));
     }
     case kQueryConfigurations: {
       nlohmann::json doc;

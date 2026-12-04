@@ -1,0 +1,16 @@
+# Codex / OpenAI-compatible MCP configuration example.
+# Adjust absolute paths. `codex mcp add` or config.toml accepts the same shape.
+[mcp_servers.kreoda]
+command = "node"
+args = [
+  "C:/path/to/Kreoda/packages/agent/bin/kreoda.mjs",
+  "mcp",
+  "--project", "C:/path/to/Kreoda/projects/model.icad",
+  "--workdir", "C:/path/to/Kreoda/projects"
+]
+env = { KREODA_CORE = "C:/path/to/Kreoda/native/kreoda-core/build/Release/kreoda-core.exe" }
+
+# Optional internal agent provider (Kreoda CLI `agent`, not the MCP server):
+# KREODA_LLM_BASE_URL = "http://127.0.0.1:11434/v1"
+# KREODA_LLM_MODEL = "qwen3:8b"
+# KREODA_LLM_API_KEY = ""

@@ -1,0 +1,53 @@
+# KML 1 GBNF for llama.cpp / compatible constrained-decoding runtimes.
+# It is intentionally permissive about named arguments and operations so new
+# core operations can be added without regenerating the grammar; the KML
+# validator is the authoritative gate.
+
+root ::= ws header? ws units? ws (statement ws)*
+
+header ::= "kml" ws int
+units ::= "units(" ws ("mm" | "cm" | "m" | "in") ws ")"
+
+statement ::= assignment | set | assertion | export | render | print | fn | loop | conditional | return
+assignment ::= ident ws "=" ws nl* expr
+set ::= "set" ws ident "." ident ws "=" ws expr
+assertion ::= "assert" ws expr (ws "," ws string)?
+export ::= "export(" ws expr ws "," ws string (ws "," ws ident ws "=" ws expr)* ws ")"
+render ::= "render(" ws expr (ws "," ws ident ws "=" ws expr)* ws ")"
+print ::= "print(" ws expr ws ")"
+return ::= "return" ws expr
+fn ::= "fn" ws ident "(" ws (param (ws "," ws param)*)? ws ")" ws block
+param ::= ident (ws "=" ws expr)?
+loop ::= "for" ws ident ws "in" ws expr ".." expr ws block
+conditional ::= "if" ws expr ws block (ws "else" ws block)?
+block ::= "{" ws (statement ws)* "}"
+
+expr ::= pipe
+pipe ::= binary (ws "|>" ws nl* operation)*
+operation ::= ident "(" ws (argument (ws "," ws argument)*)? ws ")" (ws "@" ident)?
+argument ::= expr | ident ws "=" ws expr
+binary ::= unary (ws op ws unary)*
+op ::= "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or"
+unary ::= ("-" | "+" | "not")? postfix
+postfix ::= primary (("." ident) | ("[" expr "]"))*
+primary ::= number | string | boolean | ident | tuple | array | object | "(" expr ")"
+tuple ::= "(" expr "," expr ("," expr)* ")"
+array ::= "[" ws (expr (ws "," ws expr)*)? ws "]"
+object ::= "{" ws (objentry (ws "," ws objentry)*)? ws "}"
+objentry ::= (ident | string) ws ":" ws expr
+
+selector ::= ("faces" | "edges" | "holes") ("." ident ("(" selectorargs ")")?)+
+selectorargs ::= selectorarg ("," selectorarg)*
+selectorarg ::= expr | ident "=" expr
+
+number ::= sign? digit+ ("." digit+)? unit?
+unit ::= "mm" | "cm" | "m" | "in" | "deg" | "rad"
+int ::= digit+
+ident ::= [A-Za-z_] [A-Za-z0-9_]*
+string ::= "\"" ([^"\\\n] | "\\" .)* "\""
+boolean ::= "true" | "false"
+sign ::= "-" | "+"
+digit ::= [0-9]
+nl ::= "\n"
+ws ::= ([ \t\r\n] | comment)*
+comment ::= ("#" | "//") [^\n]*

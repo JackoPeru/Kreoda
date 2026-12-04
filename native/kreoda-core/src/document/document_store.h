@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 
 namespace kreoda {
@@ -30,6 +31,10 @@ class DocumentStore {
   std::string snapshotDocumentId() const;
   std::string referencePlanesJson() const;
   void setReferencePlanesJson(const std::string& json);
+  // Headless/AI feature visibility (e.g. a boolean tool or a consumed
+  // instance). Body visibility stays authoritative for body tips.
+  void setFeatureHidden(const std::string& featureId, bool hidden);
+  bool isFeatureHidden(const std::string& featureId) const;
   void restoreSnapshot(const std::string& documentId, int64_t revision,
                        const std::map<std::string, std::string>& entries);
 
@@ -40,6 +45,7 @@ class DocumentStore {
   int64_t revision_ = 0;
   std::string referencePlanesJson_ = "[]";
   std::map<std::string, std::string> features_;
+  std::set<std::string> hiddenFeatures_;
 };
 
 }  // namespace kreoda

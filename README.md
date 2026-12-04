@@ -49,6 +49,31 @@ Release builds require the real OCCT kernel: without OCCT the configure step fai
 
 Session protocol is decision B (JSON control plane + FlatBuffers mesh data plane, `protocolVersion = 1`): see `docs/SESSION_PROTOCOL_DECISION.md` and `schemas/session-control-v1.json`. Quest is a session client of the authoritative core, never a second CAD implementation.
 
+## Headless AI CAD (Phase 17)
+
+`packages/agent` adds KML 1, MCP, a CLI, semantic inspection, deterministic
+validation, CPU rendering, FDM checks, verified export and the autonomous loop,
+all on the same authoritative OCCT/OCAF core (no Electron, display or GPU):
+
+```powershell
+# build the AI layer (Node 22+)
+node node_modules/typescript/bin/tsc -p packages/agent/tsconfig.json
+
+node packages/agent/bin/kreoda.mjs spec
+node packages/agent/bin/kreoda.mjs eval packages/agent/examples/enclosure.kml `
+  --project .\enclosure.icad --out . --json
+node packages/agent/bin/kreoda.mjs inspect .\enclosure.icad summary --json
+node packages/agent/bin/kreoda.mjs print-check .\enclosure.icad --json
+node packages/agent/bin/kreoda.mjs export .\enclosure.icad --format step --out .\part.step
+node packages/agent/bin/kreoda.mjs mcp --project .\enclosure.icad --workdir .
+```
+
+Read: [KML spec](docs/kml-spec.md) · [headless architecture](docs/phase-17-ai-first-headless-architecture.md) ·
+[install](docs/headless-install.md) · [MCP configs](clients/mcp/) ·
+[acceptance gates](docs/phase-17-acceptance-gates.md) · [vs Forma](docs/kreoda-vs-forma.md) ·
+[final report](docs/phase-17-final-report.md). `AGENTS.md`, `llms.txt` and
+`docs/skills/kreoda-cad/SKILL.md` are the agent entry points.
+
 ## Release packaging
 
 For installers distributed through the in-app updater, follow the

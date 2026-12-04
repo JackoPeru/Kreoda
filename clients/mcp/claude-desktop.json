@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "kreoda": {
+      "command": "node",
+      "args": [
+        "C:/path/to/Kreoda/packages/agent/bin/kreoda.mjs",
+        "mcp",
+        "--project",
+        "C:/path/to/Kreoda/projects/model.icad",
+        "--workdir",
+        "C:/path/to/Kreoda/projects"
+      ],
+      "env": {
+        "KREODA_CORE": "C:/path/to/Kreoda/native/kreoda-core/build/Release/kreoda-core.exe"
+      }
+    }
+  }
+}

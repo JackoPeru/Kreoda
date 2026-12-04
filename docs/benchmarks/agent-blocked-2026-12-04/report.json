@@ -1,0 +1,57 @@
+{
+  "suite": "agent",
+  "startedAt": "2026-12-04T20:57:32.350Z",
+  "tool": {
+    "node": "v26.12.1",
+    "platform": "win32-x64",
+    "core": "auto"
+  },
+  "tokenizer": "provider usage when available; otherwise kreoda-proxy-v1 estimate",
+  "tasks": [
+    {
+      "id": "P01-box",
+      "title": "Precision box",
+      "category": "primitives",
+      "difficulty": "easy",
+      "holdout": false,
+      "basePass": false,
+      "finalPass": false,
+      "checks": [
+        {
+          "name": "agent",
+          "ok": false,
+          "detail": "blocked: no provider"
+        }
+      ],
+      "asserts": 0,
+      "assertsPassed": 0,
+      "timeMs": 0,
+      "error": "BLOCKED_NO_PROVIDER"
+    }
+  ],
+  "summary": {
+    "total": 1,
+    "passed": 0,
+    "passRate": 0,
+    "holdoutTotal": 0,
+    "holdoutPassed": 0,
+    "byCategory": {
+      "primitives": {
+        "total": 1,
+        "passed": 0,
+        "passRate": 0
+      }
+    },
+    "byDifficulty": {
+      "easy": {
+        "total": 1,
+        "passed": 0,
+        "passRate": 0
+      }
+    }
+  },
+  "notes": [
+    "BLOCKED: no live LLM provider configured. Set KREODA_LLM_BASE_URL/KREODA_LLM_MODEL (and optional KREODA_LLM_API_KEY), then run: kreoda bench agent --provider openai.",
+    "No agent result is fabricated. Kernel results are unaffected and reproducible."
+  ]
+}

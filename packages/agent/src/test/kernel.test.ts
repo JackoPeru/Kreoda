@@ -1,0 +1,161 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { Workspace } from "../api/workspace.js";
+import { findCoreBinary } from "../core/locate.js";
+import { CoreSession } from "../core/session.js";
+
+const core = findCoreBinary();
+
+function tempWorkspace(): { w: Workspace; dir: string } {
+  const dir = mkdtempSync(join(tmpdir(), "kreoda-test-"));
+  return { w: new Workspace({ projectPath: join(dir, "model.icad"), workDir: dir, coreBinary: core }), dir };
+}
+
+test("core session creates B-Rep, decodes mesh and measures exactly", async () => {
+  const s = new CoreSession(core, "unit");
+  await s.start();
+  await s.command(3, { featureId: "b", widthMm: 100, heightMm: 50, depthMm: 20 });
+  const mesh = await s.mesh("b", 1);
+  assert.equal(mesh.indices.length / 3, 12);
+  assert.ok(Math.abs(mesh.volumeMm3 - 100000) < 1);
+  assert.deepEqual(mesh.faces.map((f) => f.persistentFaceId).sort(), [
+    "b:box.+X", "b:box.+Y", "b:box.+Z", "b:box.-X", "b:box.-Y", "b:box.-Z",
+  ]);
+  const v = await s.query<{ volumeMm3: number }>("measureVolume", { featureId: "b" });
+  assert.ok(Math.abs(v.volumeMm3 - 100000) < 1e-6);
+  await s.close();
+});
+
+test("KML models a filleted shelled enclosure and evaluates mandatory asserts", async () => {
+  const { w, dir } = tempWorkspace();
+  await w.open();
+  const result = await w.evaluate(`kml 1
+units(mm)
+body = box(100, 60, 30)
+  |> fillet(edges.vertical, r=3)
+  |> shell(t=2, open=faces.top)
+assert valid(body)
+assert height(body) == 30
+assert thickness(body) >= 1.8mm
+`, { strict: true, save: true });
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.ok(result.asserts.every((a) => a.ok));
+  const check = await w.validate({ includeThickness: true });
+  assert.equal(check.geometryValid, true);
+  await w.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("a failed mandatory assert rolls back the whole transaction", async () => {
+  const { w, dir } = tempWorkspace();
+  const before = await w.open();
+  const result = await w.evaluate(`kml 1
+units(mm)
+b = box(20, 20, 20)
+assert volume(b) == 1mm3
+`, { strict: true, save: true });
+  assert.equal(result.ok, false);
+  assert.equal(result.committed, false);
+  const after = await w.refresh();
+  assert.equal(after.revision, before.revision);
+  assert.equal(after.features.length, 0);
+  await w.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("incremental edit changes a hole and preserves its persistent id", async () => {
+  const { w, dir } = tempWorkspace();
+  await w.open();
+  const base = await w.evaluate(`kml 1
+units(mm)
+b = box(60, 40, 20) |> hole(d=8, at=(0,0)) @h1
+assert diameter(h1) == 8mm
+`, { strict: true, save: true });
+  assert.equal(base.ok, true, JSON.stringify(base.error));
+  const before = w.kmlState?.labels?.["h1"]?.featureId;
+  const edit = await w.evaluate("set h1.diameter = 10\nassert diameter(h1) == 10mm\n", { incremental: true, strict: true, save: true });
+  assert.equal(edit.ok, true, JSON.stringify(edit));
+  const after = w.kmlState?.labels?.["h1"]?.featureId;
+  assert.equal(before, after);
+  const snap = await w.refresh();
+  const hole = snap.features.find((f) => f.featureId === after)!;
+  assert.ok(Math.abs((hole.paramsMm[0] ?? 0) - 10) < 1e-6);
+  await w.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("export verifies STL and renders a CPU PNG", async () => {
+  const { w, dir } = tempWorkspace();
+  await w.open();
+  const r = await w.evaluate(`kml 1
+units(mm)
+b = box(40, 30, 20) |> hole(d=5, at=(0,0))
+export(b, "part.stl")
+render(b, path="preview.png", views=["iso","front"], width=320, height=240)
+`, { strict: true, save: true, verifyExports: true });
+  assert.equal(r.ok, true, JSON.stringify(r.error));
+  assert.equal(r.exports[0]?.verification?.ok, true, JSON.stringify(r.exports[0]));
+  const png = readFileSync(join(dir, "preview-iso.png"));
+  assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  await w.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test("CPU renderer supports section/xray/four-view and an SVG blueprint", async () => {
+  const { w, dir } = tempWorkspace();
+  try {
+    await w.open();
+    await w.evaluate("kml 1\nunits(mm)\nb = box(50, 30, 20) |> hole(d=6, at=(0,0))\nassert valid(b)\n", { strict: true, save: true });
+    const views = await w.render(join(dir, "views.png"), { views: ["iso", "top"], width: 240, height: 180, mode: "xray", section: { axis: "z", offsetMm: 10 } });
+    assert.equal(views.files.length, 2);
+    for (const f of views.files) {
+      const png = readFileSync(f.path);
+      assert.deepEqual([...png.subarray(1, 4)], [0x50, 0x4e, 0x47]);
+    }
+    const combo = await w.render(join(dir, "combo.png"), { combine: true, width: 400, height: 300 });
+    assert.equal(combo.files[0]?.kind, "four-view-png");
+    const bp = await w.render(join(dir, "plan.svg"), { blueprint: true });
+    assert.equal(bp.files[0]?.kind, "blueprint-svg");
+    const svg = readFileSync(join(dir, "plan.svg"), "utf8");
+    assert.match(svg, /KREODA BLUEPRINT/);
+    assert.match(svg, /HIDDEN LINES/);
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("print check reports exact, heuristic and estimate facts", async () => {
+  const { w, dir } = tempWorkspace();
+  try {
+    await w.open();
+    await w.evaluate("kml 1\nunits(mm)\nb = box(60, 40, 30) |> shell(t=2, open=faces.top)\nassert valid(b)\n", { strict: true, save: true });
+    const pc = await w.printCheck({ profile: "bambu-x1c", material: "pla" });
+    assert.equal(pc.profile.id, "bambu-x1c");
+    assert.ok(pc.findings.some((f) => f.code === "PRINT_MASS_ESTIMATE" && f.basis === "estimate"));
+    assert.ok(pc.massEstimateG && pc.massEstimateG > 0);
+    assert.ok(pc.orientations.length > 0);
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("semantic selectors resolve persistent topology", async () => {
+  const { w, dir } = tempWorkspace();
+  try {
+    await w.open();
+    await w.evaluate("kml 1\nunits(mm)\nb = box(80, 50, 20) |> fillet(edges.vertical, r=4)\nassert valid(b)\n", { strict: true, save: true });
+    const top = await w.inspect("select", { selector: { kind: "selector", family: "faces", terms: ["top"], raw: "faces.top" } }) as { entities: { persistentId: string; surfaceType?: string; normal?: number[] }[] };
+    assert.ok(top.entities.length >= 1, JSON.stringify(top));
+    assert.equal(top.entities[0]!.surfaceType, "plane");
+    assert.ok((top.entities[0]!.normal?.[2] ?? 0) > 0.99);
+    assert.match(top.entities[0]!.persistentId, /^b/);
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

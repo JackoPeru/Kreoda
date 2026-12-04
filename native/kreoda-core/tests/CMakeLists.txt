@@ -23,6 +23,7 @@ add_executable(kreoda-core-tests
   test_torture_phase10.cpp
   test_session11.cpp
   test_session_geometry.cpp
+  test_feature_visibility.cpp
   test_sketch.cpp
   test_sketch_projection.cpp
   ../src/model/geometry_availability.cpp

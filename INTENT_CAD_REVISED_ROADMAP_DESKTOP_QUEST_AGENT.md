@@ -2590,3 +2590,42 @@ many specialized clients
 ```
 
 That is the architecture to preserve.
+
+---
+
+# Phase 17 — AI-first headless CAD layer (2026-12-04)
+
+Status: **implemented and verified on Windows; live-agent and Ubuntu gates open**
+
+Phase 17 extends the same CAD rather than replacing it:
+
+- **KML 1** — original declarative language (lexer/parser/AST/static validator/
+  runtime) lowering to the existing typed OCCT command system, with EBNF and
+  GBNF grammars.
+- **Semantic selectors** — persistent OCAF/TNaming IDs, explicit empty/ambiguous
+  results.
+- **Headless runtime** — `packages/agent` (`@kreoda/agent`), `kreoda` CLI, Node
+  22+, no Electron/GPU; same `kreoda-core` sidecar.
+- **Official MCP** — 5 progressive tools (`model`, `inspect`, `transaction`,
+  `export`, `spec`); compact schema; stdio only. The existing authenticated
+  Hermes/session bridge remains the live Desktop/Quest path.
+- **Autonomous loop** — budgeted plan/model/inspect/validate/correct loop with
+  persistent requirements, checkpoints and a deterministic compliance matrix;
+  live provider run remains blocked (no credentials).
+- **Validation/DFM/export** — B-Rep and mesh gates, sampled thickness,
+  interference, FDM profiles, CPU PNG/SVG, independent export parse + re-import.
+- **Benchmark** — 50 original tasks, 2 holdout, analytic expectations, kernel
+  result 50/50; agent benchmark harness ready but not live.
+
+Evidence and limits:
+
+- `docs/phase-17-final-report.md`
+- `docs/phase-17-acceptance-gates.md`
+- `docs/kml-spec.md`
+- `docs/benchmarks/kernel-2026-12-04/`
+- `docs/kreoda-vs-forma.md`
+
+Desktop, Quest and Agent continue to share one document, one B-Rep, one feature
+graph and one history. No form of Phase 17 replaces those clients or introduces
+a second geometry authority. Renaming or abandoning the Desktop/Quest goals is
+not permitted.

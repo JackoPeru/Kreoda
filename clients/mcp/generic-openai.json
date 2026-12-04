@@ -1,0 +1,16 @@
+{
+  "provider": "openai-compatible",
+  "baseUrl": "http://127.0.0.1:11434/v1",
+  "model": "qwen3:8b",
+  "apiKey": "",
+  "temperature": 0,
+  "maxTokens": 4096,
+  "timeoutMs": 180000,
+  "agent": {
+    "maxIterations": 8,
+    "maxTokens": 120000,
+    "timeBudgetMinutes": 20
+  },
+  "tools": ["model", "inspect", "transaction", "export", "spec"],
+  "_comment": "Works with Ollama, llama.cpp server, vLLM, LM Studio, OpenRouter and hosted OpenAI-compatible endpoints. Environment variables override the CLI: KREODA_LLM_BASE_URL, KREODA_LLM_MODEL, KREODA_LLM_API_KEY, KREODA_LLM_TIMEOUT_MS."
+}

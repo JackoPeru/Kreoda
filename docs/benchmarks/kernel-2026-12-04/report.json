@@ -1,0 +1,4163 @@
+{
+  "suite": "kernel",
+  "startedAt": "2026-12-04T20:47:45.128Z",
+  "tool": {
+    "node": "v26.12.1",
+    "platform": "win32-x64",
+    "core": "auto"
+  },
+  "tokenizer": "provider usage when available; otherwise kreoda-proxy-v1 estimate",
+  "tasks": [
+    {
+      "id": "P01-box",
+      "title": "Precision box",
+      "category": "primitives",
+      "difficulty": "easy",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "5/5",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "width(b) == 100",
+              "value": true,
+              "line": 5,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "depth(b) == 50",
+              "value": true,
+              "line": 6,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "height(b) == 20",
+              "value": true,
+              "line": 7,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "volume(b) == 100000",
+              "value": true,
+              "line": 8,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            100,
+            50,
+            20
+          ],
+          "expected": [
+            100,
+            50,
+            20
+          ]
+        },
+        {
+          "name": "expect-volume",
+          "ok": true,
+          "detail": "0.000 difference (tol 1.000)",
+          "measured": 99999.99999999997,
+          "expected": 100000
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 100000.00000000001,
+          "expected": 99999.99999999997
+        }
+      ],
+      "asserts": 5,
+      "assertsPassed": 5,
+      "revision": 1,
+      "timeMs": 152,
+      "geometryMs": 21,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "P02-cylinder",
+      "title": "Cylinder",
+      "category": "primitives",
+      "difficulty": "easy",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "3/3",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(c)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "height(c) == 40",
+              "value": true,
+              "line": 5,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "near(volume(c),12566.37,1)",
+              "value": true,
+              "line": 6,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            20,
+            20,
+            40
+          ],
+          "expected": [
+            20,
+            20,
+            40
+          ]
+        },
+        {
+          "name": "expect-volume",
+          "ok": true,
+          "detail": "0.000 difference (tol 2.000)",
+          "measured": 12566.370614359172,
+          "expected": 12566.370614359173
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.010% vs B-Rep (tol 2%)",
+          "measured": 12565.06860057269,
+          "expected": 12566.370614359172
+        }
+      ],
+      "asserts": 3,
+      "assertsPassed": 3,
+      "revision": 1,
+      "timeMs": 244,
+      "geometryMs": 13,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "P03-sphere",
+      "title": "Sphere",
+      "category": "primitives",
+      "difficulty": "easy",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(s)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "near(volume(s),14137.17,2)",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            30,
+            30,
+            30
+          ],
+          "expected": [
+            30,
+            30,
+            30
+          ]
+        },
+        {
+          "name": "expect-volume",
+          "ok": true,
+          "detail": "0.000 difference (tol 3.000)",
+          "measured": 14137.16694115407,
+          "expected": 14137.166941154068
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.046% vs B-Rep (tol 2%)",
+          "measured": 14130.707379563955,
+          "expected": 14137.16694115407
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 709,
+      "geometryMs": 15,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "P04-lprofile",
+      "title": "L-profile extrusion",
+      "category": "primitives",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "5/5",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 5,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "width(b) == 40",
+              "value": true,
+              "line": 6,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "depth(b) == 30",
+              "value": true,
+              "line": 7,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "height(b) == 10",
+              "value": true,
+              "line": 8,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "volume(b) == 6000",
+              "value": true,
+              "line": 9,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            40,
+            30,
+            10
+          ],
+          "expected": [
+            40,
+            30,
+            10
+          ]
+        },
+        {
+          "name": "expect-volume",
+          "ok": true,
+          "detail": "0.000 difference (tol 1.000)",
+          "measured": 6000,
+          "expected": 6000
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 6000,
+          "expected": 6000
+        }
+      ],
+      "asserts": 5,
+      "assertsPassed": 5,
+      "revision": 1,
+      "timeMs": 191,
+      "geometryMs": 23,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "P05-hole",
+      "title": "Through hole",
+      "category": "primitives",
+      "difficulty": "easy",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "3/3",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "diameter(holes(d=8)) == 8",
+              "value": true,
+              "line": 5,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "near(volume(b),46994.69,1)",
+              "value": true,
+              "line": 6,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-volume",
+          "ok": true,
+          "detail": "0.000 difference (tol 2.000)",
+          "measured": 46994.69035085127,
+          "expected": 46994.69035085127
+        },
+        {
+          "name": "expect-holeDiameter",
+          "ok": true,
+          "detail": "found 8",
+          "measured": [
+            8
+          ],
+          "expected": 8
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 46994.7945016367,
+          "expected": 46994.69035085127
+        }
+      ],
+      "asserts": 3,
+      "assertsPassed": 3,
+      "revision": 1,
+      "timeMs": 182,
+      "geometryMs": 31,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "P06-fourholes",
+      "title": "Four-hole pattern",
+      "category": "primitives",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "3/3",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "hole_count(b) == 4",
+              "value": true,
+              "line": 5,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "near(volume(b),118994.69,2)",
+              "value": true,
+              "line": 6,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-volume",
+          "ok": true,
+          "detail": "0.000 difference (tol 2.000)",
+          "measured": 118994.69035085128,
+          "expected": 118994.69035085126
+        },
+        {
+          "name": "expect-holeCount",
+          "ok": true,
+          "detail": "4 holes",
+          "measured": 4,
+          "expected": 4
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 118994.79439433606,
+          "expected": 118994.69035085128
+        }
+      ],
+      "asserts": 3,
+      "assertsPassed": 3,
+      "revision": 1,
+      "timeMs": 244,
+      "geometryMs": 53,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "P07-fillet",
+      "title": "Vertical edge fillets",
+      "category": "primitives",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "near(volume(b),79570.8,5)",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-volume",
+          "ok": true,
+          "detail": "0.000 difference (tol 5.000)",
+          "measured": 79570.7963267949,
+          "expected": 79570.7963267949
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 79570.63350207044,
+          "expected": 79570.7963267949
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 201,
+      "geometryMs": 29,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "P08-chamfer",
+      "title": "Vertical chamfers",
+      "category": "primitives",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "near(volume(b),79840,5)",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-volume",
+          "ok": true,
+          "detail": "0.000 difference (tol 5.000)",
+          "measured": 79840,
+          "expected": 79840
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 79840.00000000001,
+          "expected": 79840
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 168,
+      "geometryMs": 25,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "C09-enclosure",
+      "title": "Open enclosure",
+      "category": "containers",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "3/3",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "height(b) == 30",
+              "value": true,
+              "line": 5,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "thickness(b) >= 1.8",
+              "value": true,
+              "line": 6,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            100,
+            60,
+            30
+          ],
+          "expected": [
+            100,
+            60,
+            30
+          ]
+        },
+        {
+          "name": "expect-thickness",
+          "ok": true,
+          "detail": "thickness 2",
+          "measured": 2,
+          "expected": 2
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 29472.000000000004,
+          "expected": 29472
+        }
+      ],
+      "asserts": 3,
+      "assertsPassed": 3,
+      "revision": 1,
+      "timeMs": 207,
+      "geometryMs": 71,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "C10-tray",
+      "title": "Rounded tray",
+      "category": "containers",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "height(b) == 25",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            120,
+            80,
+            25
+          ],
+          "expected": [
+            120,
+            80,
+            25
+          ]
+        },
+        {
+          "name": "expect-thickness",
+          "ok": true,
+          "detail": "thickness 2.9999999999963727",
+          "measured": 2.9999999999963727,
+          "expected": 3
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 54083.39898641791,
+          "expected": 54083.52202305688
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 273,
+      "geometryMs": 44,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "C11-cup",
+      "title": "Cylindrical cup",
+      "category": "containers",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(c)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "height(c) == 50",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            40,
+            40,
+            50
+          ],
+          "expected": [
+            40,
+            40,
+            50
+          ]
+        },
+        {
+          "name": "expect-thickness",
+          "ok": true,
+          "detail": "thickness 1.9999999999999967",
+          "measured": 1.9999999999999967,
+          "expected": 2
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.010% vs B-Rep (tol 2%)",
+          "measured": 13972.355866550195,
+          "expected": 13973.804123167389
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 171,
+      "geometryMs": 17,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "C12-bracket",
+      "title": "Wall bracket",
+      "category": "household",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 5,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "width(b) == 50",
+              "value": true,
+              "line": 6,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            50,
+            40,
+            25
+          ],
+          "expected": [
+            50,
+            40,
+            25
+          ]
+        },
+        {
+          "name": "expect-holeCount",
+          "ok": true,
+          "detail": "2 holes",
+          "measured": 2,
+          "expected": 2
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.001% vs B-Rep (tol 2%)",
+          "measured": 15542.190051525304,
+          "expected": 15542.1075184299
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 317,
+      "geometryMs": 68,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "C13-soapdish",
+      "title": "Soap dish with drain",
+      "category": "household",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "hole_count(b) == 3",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            90,
+            60,
+            18
+          ],
+          "expected": [
+            90,
+            60,
+            18
+          ]
+        },
+        {
+          "name": "expect-holeCount",
+          "ok": true,
+          "detail": "3 holes",
+          "measured": 3,
+          "expected": 3
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.001% vs B-Rep (tol 2%)",
+          "measured": 21877.979429058,
+          "expected": 21878.159144781555
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 335,
+      "geometryMs": 60,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "C14-phonestand",
+      "title": "Phone stand",
+      "category": "household",
+      "difficulty": "hard",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 5,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "height(b) == 60",
+              "value": true,
+              "line": 6,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            70,
+            60,
+            60
+          ],
+          "expected": [
+            70,
+            60,
+            60
+          ]
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 78000,
+          "expected": 78000
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 217,
+      "geometryMs": 34,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "C15-planter",
+      "title": "Planter with drain",
+      "category": "household",
+      "difficulty": "hard",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(c)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "height(c) == 60",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            70,
+            70,
+            60
+          ],
+          "expected": [
+            70,
+            70,
+            60
+          ]
+        },
+        {
+          "name": "expect-thickness",
+          "ok": true,
+          "detail": "thickness 2.4999999999999947",
+          "measured": 2.4999999999999947,
+          "expected": 2.5
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.010% vs B-Rep (tol 2%)",
+          "measured": 40100.23690736851,
+          "expected": 40104.39371848221
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 241,
+      "geometryMs": 19,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "M16-bushing",
+      "title": "Bushing",
+      "category": "mechanical",
+      "difficulty": "easy",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "diameter(holes(d=12)) == 12",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            30,
+            30,
+            25
+          ],
+          "expected": [
+            30,
+            30,
+            25
+          ]
+        },
+        {
+          "name": "expect-holeDiameter",
+          "ok": true,
+          "detail": "found 12",
+          "measured": [
+            12
+          ],
+          "expected": 12
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.010% vs B-Rep (tol 2%)",
+          "measured": 14842.487305958162,
+          "expected": 14844.025288211777
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 209,
+      "geometryMs": 25,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "M17-flange",
+      "title": "Bolt flange",
+      "category": "mechanical",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "hole_count(b) == 5",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            90,
+            90,
+            10
+          ],
+          "expected": [
+            90,
+            90,
+            10
+          ]
+        },
+        {
+          "name": "expect-holeCount",
+          "ok": true,
+          "detail": "5 holes",
+          "measured": 5,
+          "expected": 5
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.010% vs B-Rep (tol 2%)",
+          "measured": 55411.95270915978,
+          "expected": 55417.69440932395
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 298,
+      "geometryMs": 65,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "M18-counterbore",
+      "title": "Counterbored hole",
+      "category": "mechanical",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "hole_count(b) == 2",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            60,
+            40,
+            20
+          ],
+          "expected": [
+            60,
+            40,
+            20
+          ]
+        },
+        {
+          "name": "expect-holeCount",
+          "ok": true,
+          "detail": "2 holes",
+          "measured": 2,
+          "expected": 2
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 47253.9490031108,
+          "expected": 47253.87174477241
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 208,
+      "geometryMs": 43,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "M19-spacer",
+      "title": "Spacer",
+      "category": "mechanical",
+      "difficulty": "easy",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "volume(b) > 0",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            20,
+            20,
+            15
+          ],
+          "expected": [
+            20,
+            20,
+            15
+          ]
+        },
+        {
+          "name": "expect-volume",
+          "ok": true,
+          "detail": "0.000 difference (tol 5.000)",
+          "measured": 3958.406743523139,
+          "expected": 3958.4067435231395
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.010% vs B-Rep (tol 2%)",
+          "measured": 3957.996611315676,
+          "expected": 3958.406743523139
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 184,
+      "geometryMs": 28,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "M20-gear",
+      "title": "Parametric gear",
+      "category": "mechanical",
+      "difficulty": "hard",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(g)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "hole_count(g) >= 0",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            51.95438716514064,
+            51.95438716514064,
+            10
+          ],
+          "expected": [
+            52,
+            52,
+            10
+          ]
+        },
+        {
+          "name": "expect-holeDiameter",
+          "ok": true,
+          "detail": "found 8",
+          "measured": [
+            8
+          ],
+          "expected": 8
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 18087.076818489462,
+          "expected": 18087.024548677713
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 1587,
+      "geometryMs": 341,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "M21-dovetail",
+      "title": "Dovetail block",
+      "category": "mechanical",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "1/1",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            40,
+            30.000000000000004,
+            20
+          ],
+          "expected": [
+            40,
+            30,
+            20
+          ]
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 14775.90332865715,
+          "expected": 14775.90361445783
+        }
+      ],
+      "asserts": 1,
+      "assertsPassed": 1,
+      "revision": 1,
+      "timeMs": 172,
+      "geometryMs": 33,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "M22-bearing",
+      "title": "Bearing seat",
+      "category": "mechanical",
+      "difficulty": "hard",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "1/1",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            50,
+            50,
+            13
+          ],
+          "expected": [
+            50,
+            50,
+            13
+          ]
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.001% vs B-Rep (tol 2%)",
+          "measured": 29537.78504277685,
+          "expected": 29537.47812766483
+        }
+      ],
+      "asserts": 1,
+      "assertsPassed": 1,
+      "revision": 1,
+      "timeMs": 189,
+      "geometryMs": 36,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "M23-snap",
+      "title": "Snap hook",
+      "category": "mechanical",
+      "difficulty": "hard",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "1/1",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            30,
+            8,
+            20
+          ],
+          "expected": [
+            30,
+            8,
+            20
+          ]
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 1224,
+          "expected": 1224
+        }
+      ],
+      "asserts": 1,
+      "assertsPassed": 1,
+      "revision": 1,
+      "timeMs": 251,
+      "geometryMs": 47,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "M24-hinge",
+      "title": "Hinge leaf",
+      "category": "mechanical",
+      "difficulty": "hard",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "1/1",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(h)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bodies",
+          "ok": true,
+          "detail": "1 bodies",
+          "measured": 1,
+          "expected": 1
+        },
+        {
+          "name": "expect-valid",
+          "ok": true,
+          "detail": "valid"
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.003% vs B-Rep (tol 2%)",
+          "measured": 5157.710104268395,
+          "expected": 5157.890455964059
+        }
+      ],
+      "asserts": 1,
+      "assertsPassed": 1,
+      "revision": 1,
+      "timeMs": 256,
+      "geometryMs": 50,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "M25-tapdrill",
+      "title": "M8 tap drill",
+      "category": "mechanical",
+      "difficulty": "easy",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "diameter(holes(d=6.8)) == 6.8mm",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-holeDiameter",
+          "ok": true,
+          "detail": "found 6.8",
+          "measured": [
+            6.8
+          ],
+          "expected": 6.8
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 10364.243416592657,
+          "expected": 10364.198267094025
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 178,
+      "geometryMs": 26,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "M26-pillow",
+      "title": "Pillow block",
+      "category": "mechanical",
+      "difficulty": "hard",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 6,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "height(b) == 60",
+              "value": true,
+              "line": 7,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-valid",
+          "ok": true,
+          "detail": "valid"
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            70,
+            40,
+            60
+          ],
+          "expected": [
+            70,
+            40,
+            60
+          ]
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.001% vs B-Rep (tol 2%)",
+          "measured": 126135.70230937141,
+          "expected": 126137.16694115404
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 172,
+      "geometryMs": 25,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "M27-shaft",
+      "title": "Stepped shaft",
+      "category": "mechanical",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "1/1",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(body)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            20,
+            20,
+            70
+          ],
+          "expected": [
+            20,
+            20,
+            70
+          ]
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.010% vs B-Rep (tol 2%)",
+          "measured": 17968.048103488105,
+          "expected": 17969.90997853362
+        }
+      ],
+      "asserts": 1,
+      "assertsPassed": 1,
+      "revision": 1,
+      "timeMs": 175,
+      "geometryMs": 24,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "M28-keyway",
+      "title": "Keyway shaft",
+      "category": "mechanical",
+      "difficulty": "hard",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "1/1",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(body)",
+              "value": true,
+              "line": 6,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            25,
+            25,
+            60
+          ],
+          "expected": [
+            25,
+            25,
+            60
+          ]
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.010% vs B-Rep (tol 2%)",
+          "measured": 29021.287716327482,
+          "expected": 29024.221701703118
+        }
+      ],
+      "asserts": 1,
+      "assertsPassed": 1,
+      "revision": 1,
+      "timeMs": 190,
+      "geometryMs": 29,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "A29-assembly",
+      "title": "Pin above plate",
+      "category": "assemblies",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "3/3",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(plate)",
+              "value": true,
+              "line": 5,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "valid(pin)",
+              "value": true,
+              "line": 6,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "no_interference(plate,pin)",
+              "value": true,
+              "line": 7,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bodies",
+          "ok": true,
+          "detail": "2 bodies",
+          "measured": 2,
+          "expected": 2
+        },
+        {
+          "name": "expect-noInterference",
+          "ok": true,
+          "detail": "0 interfering pairs",
+          "measured": 0,
+          "expected": 0
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.001% vs B-Rep (tol 2%)",
+          "measured": 25570.63365353382,
+          "expected": 25570.796326794898
+        }
+      ],
+      "asserts": 3,
+      "assertsPassed": 3,
+      "revision": 1,
+      "timeMs": 197,
+      "geometryMs": 21,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "A30-mirror",
+      "title": "Mirrored part",
+      "category": "assemblies",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 5,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "valid(m)",
+              "value": true,
+              "line": 6,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bodies",
+          "ok": true,
+          "detail": "2 bodies",
+          "measured": 2,
+          "expected": 2
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 24000,
+          "expected": 24000
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 219,
+      "geometryMs": 17,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "A31-linear",
+      "title": "Linear body pattern",
+      "category": "assemblies",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "1/1",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bodies",
+          "ok": true,
+          "detail": "3 bodies",
+          "measured": 3,
+          "expected": 3
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 23999.999999999996,
+          "expected": 23999.999999999985
+        }
+      ],
+      "asserts": 1,
+      "assertsPassed": 1,
+      "revision": 1,
+      "timeMs": 193,
+      "geometryMs": 21,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "A32-circular",
+      "title": "Circular body pattern",
+      "category": "assemblies",
+      "difficulty": "hard",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "1/1",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bodies",
+          "ok": true,
+          "detail": "4 bodies",
+          "measured": 4,
+          "expected": 4
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 4000.0000000000014,
+          "expected": 4000
+        }
+      ],
+      "asserts": 1,
+      "assertsPassed": 1,
+      "revision": 1,
+      "timeMs": 195,
+      "geometryMs": 27,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "A33-revolve",
+      "title": "Revolved ring",
+      "category": "curves",
+      "difficulty": "hard",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "1/1",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(r)",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            10,
+            20,
+            20
+          ],
+          "expected": [
+            10,
+            20,
+            20
+          ]
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.010% vs B-Rep (tol 2%)",
+          "measured": 2355.9503626073774,
+          "expected": 2356.194490192345
+        }
+      ],
+      "asserts": 1,
+      "assertsPassed": 1,
+      "revision": 1,
+      "timeMs": 145,
+      "geometryMs": 17,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "A34-symmetric",
+      "title": "Symmetric plate",
+      "category": "curves",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "symmetry(b,axis.x)",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-holeCount",
+          "ok": true,
+          "detail": "2 holes",
+          "measured": 2,
+          "expected": 2
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 39434.57189319671,
+          "expected": 39434.51332235383
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 195,
+      "geometryMs": 39,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "A35-clearance",
+      "title": "0.3 mm clearance",
+      "category": "assemblies",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "4/4",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(a)",
+              "value": true,
+              "line": 5,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 6,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "clearance(a,b) >= 0.29mm",
+              "value": true,
+              "line": 7,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "no_interference(a,b)",
+              "value": true,
+              "line": 8,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-clearance",
+          "ok": true,
+          "detail": "distance 0.3000000000000007",
+          "measured": 0.3000000000000007,
+          "expected": 0.3
+        },
+        {
+          "name": "expect-noInterference",
+          "ok": true,
+          "detail": "0 interfering pairs",
+          "measured": 0,
+          "expected": 0
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 7999.999999999999,
+          "expected": 7999.999999999998
+        }
+      ],
+      "asserts": 4,
+      "assertsPassed": 4,
+      "revision": 1,
+      "timeMs": 197,
+      "geometryMs": 24,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "I36-hole-edit",
+      "title": "Incremental hole edit",
+      "category": "incremental",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "editPass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "3/3",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "diameter(h1) == 8mm",
+              "value": true,
+              "line": 5,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "near(volume(b),46926.02,2)",
+              "value": true,
+              "line": 6,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-holeDiameter",
+          "ok": true,
+          "detail": "found 8",
+          "measured": [
+            8
+          ],
+          "expected": 8
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 46926.09587287818,
+          "expected": 46926.01776313845
+        },
+        {
+          "name": "edit-edit-committed",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "edit-parameter-identity",
+          "ok": true,
+          "detail": "b__h1 -> b__h1"
+        },
+        {
+          "name": "edit-expect-holeDiameter",
+          "ok": true,
+          "detail": "found 10",
+          "measured": [
+            10
+          ],
+          "expected": 10
+        }
+      ],
+      "asserts": 3,
+      "assertsPassed": 3,
+      "revision": 1,
+      "timeMs": 326,
+      "geometryMs": 44,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "I37-wall-edit",
+      "title": "Incremental wall edit",
+      "category": "incremental",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "editPass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "height(b) == 30",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            80,
+            60,
+            30
+          ],
+          "expected": [
+            80,
+            60,
+            30
+          ]
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 24832,
+          "expected": 24831.999999999993
+        },
+        {
+          "name": "edit-edit-committed",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "edit-expect-thickness",
+          "ok": true,
+          "detail": "thickness 3",
+          "measured": 3,
+          "expected": 3
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 293,
+      "geometryMs": 24,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "I38-valid-edit",
+      "title": "Dimensional edit",
+      "category": "incremental",
+      "difficulty": "easy",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "editPass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "width(b) == 60",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            60,
+            40,
+            20
+          ],
+          "expected": [
+            60,
+            40,
+            20
+          ]
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 48000,
+          "expected": 48000
+        },
+        {
+          "name": "edit-edit-committed",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "edit-expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            80,
+            40,
+            20
+          ],
+          "expected": [
+            80,
+            40,
+            20
+          ]
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 170,
+      "geometryMs": 16,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "I39-hole-param",
+      "title": "Hole parameter correction",
+      "category": "correction",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "editPass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "diameter(h1) == 7.5mm",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-holeDiameter",
+          "ok": true,
+          "detail": "found 7.5",
+          "measured": [
+            7.5
+          ],
+          "expected": 7.5
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 21837.3889626203,
+          "expected": 21837.320299633404
+        },
+        {
+          "name": "edit-edit-committed",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "edit-parameter-identity",
+          "ok": true,
+          "detail": "b__h1 -> b__h1"
+        },
+        {
+          "name": "edit-expect-holeDiameter",
+          "ok": true,
+          "detail": "found 8",
+          "measured": [
+            8
+          ],
+          "expected": 8
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 217,
+      "geometryMs": 27,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "I40-drift",
+      "title": "Correct dimensional drift",
+      "category": "correction",
+      "difficulty": "hard",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "editPass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "width(b) == 105",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            105,
+            50,
+            10
+          ],
+          "expected": [
+            105,
+            50,
+            10
+          ]
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 52248.69859880388,
+          "expected": 52248.67258771282
+        },
+        {
+          "name": "edit-edit-committed",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "edit-expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            100,
+            50,
+            10
+          ],
+          "expected": [
+            100,
+            50,
+            10
+          ]
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 259,
+      "geometryMs": 35,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "F41-printbracket",
+      "title": "Printable bracket",
+      "category": "printing",
+      "difficulty": "hard",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "thickness(b) >= 2.8",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            60,
+            40,
+            30
+          ],
+          "expected": [
+            60,
+            40,
+            30
+          ]
+        },
+        {
+          "name": "expect-thickness",
+          "ok": true,
+          "detail": "thickness 3",
+          "measured": 3,
+          "expected": 3
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 22428,
+          "expected": 22428
+        },
+        {
+          "name": "print-check",
+          "ok": true,
+          "detail": "0 errors, 1 warnings",
+          "measured": []
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 263,
+      "geometryMs": 74,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "F42-overhang",
+      "title": "Overhang awareness",
+      "category": "printing",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "1/1",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-valid",
+          "ok": true,
+          "detail": "valid"
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 28800,
+          "expected": 28800
+        },
+        {
+          "name": "print-check",
+          "ok": true,
+          "detail": "0 errors, 2 warnings",
+          "measured": []
+        }
+      ],
+      "asserts": 1,
+      "assertsPassed": 1,
+      "revision": 1,
+      "timeMs": 384,
+      "geometryMs": 19,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "E43-stl",
+      "title": "STL export",
+      "category": "interop",
+      "difficulty": "easy",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "1/1",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-exportRoundTrip",
+          "ok": true,
+          "detail": "verified by the export-specific check"
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 23607.341554131955,
+          "expected": 23607.300918301273
+        },
+        {
+          "name": "export-stl",
+          "ok": true,
+          "detail": "8/8 verification checks",
+          "measured": []
+        }
+      ],
+      "asserts": 1,
+      "assertsPassed": 1,
+      "revision": 1,
+      "timeMs": 655,
+      "geometryMs": 504,
+      "artifacts": {
+        "exports": 1,
+        "renders": 0
+      }
+    },
+    {
+      "id": "E44-3mf",
+      "title": "3MF export",
+      "category": "interop",
+      "difficulty": "easy",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "1/1",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-exportRoundTrip",
+          "ok": true,
+          "detail": "verified by the export-specific check"
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.010% vs B-Rep (tol 2%)",
+          "measured": 11779.75181301486,
+          "expected": 11780.972450961723
+        },
+        {
+          "name": "export-3mf",
+          "ok": true,
+          "detail": "8/8 verification checks",
+          "measured": []
+        }
+      ],
+      "asserts": 1,
+      "assertsPassed": 1,
+      "revision": 1,
+      "timeMs": 1180,
+      "geometryMs": 1049,
+      "artifacts": {
+        "exports": 1,
+        "renders": 0
+      }
+    },
+    {
+      "id": "E45-step",
+      "title": "Analytic STEP export",
+      "category": "interop",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "1/1",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-exportRoundTrip",
+          "ok": true,
+          "detail": "verified by the export-specific check"
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 28840.222609078024,
+          "expected": 28840.17702849743
+        },
+        {
+          "name": "export-step",
+          "ok": true,
+          "detail": "8/8 verification checks",
+          "measured": []
+        }
+      ],
+      "asserts": 1,
+      "assertsPassed": 1,
+      "revision": 1,
+      "timeMs": 334,
+      "geometryMs": 142,
+      "artifacts": {
+        "exports": 1,
+        "renders": 0
+      }
+    },
+    {
+      "id": "E46-glb",
+      "title": "GLB export",
+      "category": "interop",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "1/1",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-exportRoundTrip",
+          "ok": true,
+          "detail": "verified by the export-specific check"
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 6000,
+          "expected": 6000
+        },
+        {
+          "name": "export-glb",
+          "ok": true,
+          "detail": "7/7 verification checks",
+          "measured": []
+        }
+      ],
+      "asserts": 1,
+      "assertsPassed": 1,
+      "revision": 1,
+      "timeMs": 173,
+      "geometryMs": 66,
+      "artifacts": {
+        "exports": 1,
+        "renders": 0
+      }
+    },
+    {
+      "id": "P47-grid",
+      "title": "Vented grid plate",
+      "category": "printing",
+      "difficulty": "medium",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "hole_count(b) == 9",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-holeCount",
+          "ok": true,
+          "detail": "9 holes",
+          "measured": 9,
+          "expected": 9
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            80,
+            80,
+            5
+          ],
+          "expected": [
+            80,
+            80,
+            5
+          ]
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 31858.642968025433,
+          "expected": 31858.628330588457
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 254,
+      "geometryMs": 92,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "P48-fancover",
+      "title": "Fan cover",
+      "category": "printing",
+      "difficulty": "hard",
+      "holdout": false,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "2/2",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "hole_count(b) == 5",
+              "value": true,
+              "line": 5,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-holeCount",
+          "ok": true,
+          "detail": "5 holes",
+          "measured": 5,
+          "expected": 5
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            120,
+            120,
+            5
+          ],
+          "expected": [
+            120,
+            120,
+            5
+          ]
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.013% vs B-Rep (tol 2%)",
+          "measured": 32482.858708271866,
+          "expected": 32478.76441784039
+        }
+      ],
+      "asserts": 2,
+      "assertsPassed": 2,
+      "revision": 1,
+      "timeMs": 274,
+      "geometryMs": 68,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "X49-enclosure",
+      "title": "Complete enclosure",
+      "category": "integration",
+      "difficulty": "hard",
+      "holdout": true,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "3/3",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(b)",
+              "value": true,
+              "line": 4,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "height(b) == 35",
+              "value": true,
+              "line": 5,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "hole_count(b) == 4",
+              "value": true,
+              "line": 6,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bbox",
+          "ok": true,
+          "detail": "bbox matches",
+          "measured": [
+            90,
+            60,
+            35
+          ],
+          "expected": [
+            90,
+            60,
+            35
+          ]
+        },
+        {
+          "name": "expect-holeCount",
+          "ok": true,
+          "detail": "4 holes",
+          "measured": 4,
+          "expected": 4
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.000% vs B-Rep (tol 2%)",
+          "measured": 29647.919478801614,
+          "expected": 29648.05298797186
+        }
+      ],
+      "asserts": 3,
+      "assertsPassed": 3,
+      "revision": 1,
+      "timeMs": 498,
+      "geometryMs": 122,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    },
+    {
+      "id": "X50-gearbox",
+      "title": "Gear and housing",
+      "category": "integration",
+      "difficulty": "hard",
+      "holdout": true,
+      "finalPass": true,
+      "basePass": true,
+      "checks": [
+        {
+          "name": "kml-valid",
+          "ok": true,
+          "detail": "committed"
+        },
+        {
+          "name": "asserts",
+          "ok": true,
+          "detail": "3/3",
+          "measured": [
+            {
+              "ok": true,
+              "text": "valid(housing)",
+              "value": true,
+              "line": 5,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "valid(gear)",
+              "value": true,
+              "line": 6,
+              "column": 1
+            },
+            {
+              "ok": true,
+              "text": "no_interference(housing,gear)",
+              "value": true,
+              "line": 7,
+              "column": 1
+            }
+          ]
+        },
+        {
+          "name": "expect-bodies",
+          "ok": true,
+          "detail": "2 bodies",
+          "measured": 2,
+          "expected": 2
+        },
+        {
+          "name": "expect-noInterference",
+          "ok": true,
+          "detail": "0 interfering pairs",
+          "measured": 0,
+          "expected": 0
+        },
+        {
+          "name": "brep-valid",
+          "ok": true,
+          "detail": "all B-Rep checks pass"
+        },
+        {
+          "name": "mesh-manifold",
+          "ok": true,
+          "detail": "derived mesh manifold"
+        },
+        {
+          "name": "mesh-volume-consistency",
+          "ok": true,
+          "detail": "0.001% vs B-Rep (tol 2%)",
+          "measured": 62677.35118276633,
+          "expected": 62677.022960927614
+        }
+      ],
+      "asserts": 3,
+      "assertsPassed": 3,
+      "revision": 1,
+      "timeMs": 1149,
+      "geometryMs": 362,
+      "artifacts": {
+        "exports": 0,
+        "renders": 0
+      }
+    }
+  ],
+  "summary": {
+    "total": 50,
+    "passed": 50,
+    "passRate": 1,
+    "holdoutTotal": 2,
+    "holdoutPassed": 2,
+    "byCategory": {
+      "primitives": {
+        "total": 8,
+        "passed": 8,
+        "passRate": 1
+      },
+      "containers": {
+        "total": 3,
+        "passed": 3,
+        "passRate": 1
+      },
+      "household": {
+        "total": 4,
+        "passed": 4,
+        "passRate": 1
+      },
+      "mechanical": {
+        "total": 13,
+        "passed": 13,
+        "passRate": 1
+      },
+      "assemblies": {
+        "total": 5,
+        "passed": 5,
+        "passRate": 1
+      },
+      "curves": {
+        "total": 2,
+        "passed": 2,
+        "passRate": 1
+      },
+      "incremental": {
+        "total": 3,
+        "passed": 3,
+        "passRate": 1
+      },
+      "correction": {
+        "total": 2,
+        "passed": 2,
+        "passRate": 1
+      },
+      "printing": {
+        "total": 4,
+        "passed": 4,
+        "passRate": 1
+      },
+      "interop": {
+        "total": 4,
+        "passed": 4,
+        "passRate": 1
+      },
+      "integration": {
+        "total": 2,
+        "passed": 2,
+        "passRate": 1
+      }
+    },
+    "byDifficulty": {
+      "easy": {
+        "total": 10,
+        "passed": 10,
+        "passRate": 1
+      },
+      "medium": {
+        "total": 25,
+        "passed": 25,
+        "passRate": 1
+      },
+      "hard": {
+        "total": 15,
+        "passed": 15,
+        "passRate": 1
+      }
+    }
+  },
+  "notes": [
+    "Expectations are analytic/structural values declared in tasks.ts, not outputs of the engine under test.",
+    "Export checks include an independent file parse and a fresh-kernel re-import.",
+    "Pass@1 is the base script; editPass is reported separately for incremental tasks."
+  ]
+}

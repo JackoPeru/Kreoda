@@ -72,6 +72,7 @@ public enum CommandType : ushort
   CreateMirror = 62,
   CreateBodyPattern = 63,
   CreateCircularBodyPattern = 64,
+  SetFeatureVisibility = 65,
 };
 
 

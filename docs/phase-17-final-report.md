@@ -1,0 +1,153 @@
+# Phase 17 — final technical report
+
+Date: 2026-12-04 · Windows 11 x64 · OCCT 8.0.1 · Node 26.12.1 · .NET 10.0.404
+
+## 1. What was delivered
+
+| Deliverable | Location | Status |
+|---|---|---|
+| Headless AI package | `packages/agent/` | implemented, built |
+| KML language | `packages/agent/src/kml/`, `docs/kml-spec.md` | implemented |
+| Formal grammar | `docs/grammar/kml.ebnf` | delivered |
+| Constrained decoding grammar | `docs/grammar/kml.gbnf` | delivered |
+| Semantic selectors | `packages/agent/src/geometry/selectors.ts` | implemented |
+| Native visible-feature command | command 65 in core protocol + 2 gtests | implemented |
+| MCP server | `packages/agent/src/mcp/server.ts`, 5 tools | implemented, protocol-tested |
+| CLI | `packages/agent/src/cli.ts`, `bin/kreoda.mjs` | implemented |
+| Validation | `packages/agent/src/quality/validate.ts` | implemented |
+| FDM checks | `packages/agent/src/quality/print.ts` | implemented |
+| Export verification | `packages/agent/src/quality/export.ts` | implemented |
+| CPU rendering/blueprint | `packages/agent/src/render/` | implemented |
+| Autonomous loop | `packages/agent/src/agent/` | implemented; live run blocked |
+| Benchmark 50 tasks | `packages/agent/src/bench/tasks.ts` | implemented, 50/50 |
+| Benchmark artifacts | `docs/benchmarks/kernel-2026-12-04/` | raw JSON/Markdown/logs |
+| Agent skill | `docs/skills/kreoda-cad/SKILL.md` | delivered |
+| Agent instructions | `AGENTS.md` | delivered |
+| LLM index | `llms.txt` | delivered |
+| MCP configs | `clients/mcp/` | Claude, Codex, Hermes, generic provider |
+| Architecture update | `docs/phase-17-ai-first-headless-architecture.md` | delivered |
+| Comparison matrix | `docs/kreoda-vs-forma.md` | delivered |
+| Acceptance gates | `docs/phase-17-acceptance-gates.md` | delivered |
+| Install guide | `docs/headless-install.md` | delivered |
+
+## 2. Verification evidence
+
+### AI layer (`packages/agent`)
+
+```
+node --test --test-concurrency=1 packages/agent/dist/test/
+tests 16 · pass 16 · fail 0
+```
+
+Covers frame/mesh decoding, exact box volume, filleted/shelled enclosure,
+mandatory-assert rollback, incremental hole edit with stable ID, STL export
+verification + PNG, semantic top-face selector, KML syntax/validator, MCP
+initialize/tools/model/inspect/transaction, print/mesh heuristics, requirement
+extraction and a scripted autonomous loop.
+
+### Native kernel
+
+```
+ctest --test-dir native/kreoda-core/build-tests -C Release -j 4
+100% tests passed out of 452 · 32.63 s
+```
+
+Includes 2 new `FeatureVisibility` tests and the prior 450 OCCT suites.
+
+### Existing managed clients
+
+```
+node scripts/run-dotnet-tests.mjs
+SessionClient 204/204
+ModelingAgent 94/94
+HermesBridge 148/148
+ModelingBenchmark 33/33
+total 479/479, failed 0
+```
+
+### Desktop + protocol regression
+
+```
+NODE_OPTIONS=--localstorage-file=<temp> pnpm --filter @kreoda/desktop exec vitest run --no-file-parallelism
+Test Files 103 passed · Tests 688 passed
+```
+
+```
+@kreoda/protocol: 75/75
+@kreoda/command-schema: 34/34
+```
+
+The Desktop run used Node 26's explicit `--localstorage-file`; without it the
+Node environment has no `localStorage` and four legacy tests fail for
+environment reasons, not application reasons. `--no-file-parallelism` prevents
+those legacy tests from sharing one localStorage file.
+
+### Kernel benchmark
+
+```
+kreoda bench kernel --out docs/benchmarks/kernel-2026-12-04
+50/50 passed · holdout 2/2 · 100.0%
+```
+
+Categories: primitives, containers, household, mechanical, assemblies, curves,
+incremental, correction, printing, interop, integration. Baseline 7/50 during
+development exposed real bugs (Z-up box mapping, hidden tool bodies, incremental
+label refresh, gear bore feature, snap hook profile); they were fixed and the
+suite re-run. The final task set was not weakened.
+
+Key per-task evidence: analytic volume/bbox checks, mandatory KML asserts, B-Rep
+validity, manifold derived mesh, ≤2% mesh/B-Rep volume agreement, independent
+export parse + fresh-kernel re-import, print checks, stable IDs after edits.
+
+### Examples exercised end-to-end
+
+- `enclosure.kml`: 110×70×35, 4 mm vertical fillets, 2.5 mm shell, four bottom
+  holes, STEP export 8/8 checks, 4-view PNG, printed checks (0 errors, 1 warning,
+  2 info), SVG blueprint.
+- `bracket.kml`: L-profile extrusion, 2 holes, STEP + STL 8/8 checks, PNG.
+- `gear.kml`: 24-tooth gear, 8 mm bore, STEP 8/8 checks, PNG.
+- MCP raw client: initialize, tools/list (5), spec, model (atomic), inspect
+  (volume 24000), transaction status.
+
+## 3. Architecture outcome
+
+- B-Rep/OCAF remains authoritative; no mesh authority, no second CAD engine.
+- Every KML operation lowers to the existing typed command system.
+- A model call is one native transaction; failed asserts roll back.
+- Incremental edits use native parameter rebuild and stable persistent IDs.
+- Selectors are semantic/persistent, not indices.
+- API surface: 5 MCP tools + CLI; no geometric command explosion.
+- The only native protocol change is append-only command 65
+  `SetFeatureVisibility`, protocolVersion unchanged. It hides consumed boolean
+  tools/instances from headless display/export and does not alter geometry.
+- Desktop/Quest code was not replaced; managed contracts still pass.
+
+## 4. Residual limits and open gates
+
+1. **Live agent benchmark**: no provider/credentials; agent runs only with the
+   scripted test provider. No agentic success rate is claimed.
+2. **Ubuntu Server**: no WSL distro/Docker on this host; source instructions are
+   provided but the Linux execution gate is open.
+3. **External MCP clients**: raw MCP protocol harness passes; Claude Code/
+   Desktop, Codex and live Hermes were not installed/configured here.
+4. **Live Desktop/Quest co-editing from standalone MCP**: not implemented; the
+   existing authenticated Hermes/session bridge remains the live path.
+5. **Helical threads**: not implemented. `threaded_hole`/`threaded_rod` fail with
+   `KML_THREAD_REQUIRES_KERNEL`. The mission's thread requirement is not met.
+6. **KML surface operations**: native loft/sweep/offset/trim exist and pass
+   native tests, but KML 1 exposes only the solid subset.
+7. **Forma head-to-head**: not run; no build/model credentials/budget parity.
+8. **Hardware**: physical Desktop/Quest acceptance remains as in prior reports.
+9. **Blueprint HLR**: raster-approximate, labelled on the sheet.
+10. **Print**: overhang/bridge/stability are heuristics; infill, warpage,
+    strength and slicer-specific behavior are not simulated.
+
+## 5. Verdict
+
+**GO** for the implemented headless AI layer and kernel reliability.
+
+**NO-GO** for the full mission acceptance, because live agent, Ubuntu, external
+clients/live collaboration and helical threads are unverified or unimplemented.
+The system is honest about those gaps: no synthetic results were produced.
+
+

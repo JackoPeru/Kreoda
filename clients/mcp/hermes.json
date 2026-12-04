@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "kreoda": {
+      "transport": "stdio",
+      "command": "node",
+      "args": [
+        "/opt/kreoda/packages/agent/bin/kreoda.mjs",
+        "mcp",
+        "--project",
+        "/srv/kreoda/projects/model.icad",
+        "--workdir",
+        "/srv/kreoda/projects"
+      ],
+      "env": {
+        "KREODA_CORE": "/opt/kreoda/native/kreoda-core/build/Release/kreoda-core"
+      }
+    }
+  },
+  "_comment": "Hermes keeps planning/memory/policy; Kreoda exposes model/inspect/transaction/export/spec. For live Desktop/Quest co-editing use the existing authenticated Hermes CAD bridge; this standalone server owns a headless document."
+}

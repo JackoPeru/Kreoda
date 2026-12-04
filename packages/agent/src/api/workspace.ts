@@ -1,0 +1,559 @@
+import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { CoreSession, CoreError, type Snapshot } from "../core/session.js";
+import { findCoreBinary } from "../core/locate.js";
+import { compileKml, type CompileResult } from "../kml/compile.js";
+import { parseKml } from "../kml/syntax.js";
+import { KmlRuntime, AssertFailure, type EvalResult, type KmlState } from "../kml/runtime.js";
+import { renderToFiles, loadRenderBodies, type RenderRequestOptions } from "../render/service.js";
+import { validateModel, type ValidationReport } from "../quality/validate.js";
+import { checkMeshForPrint, meshStats, PRINT_PROFILES, suggestOrientations, type Finding, type PrintProfile } from "../quality/print.js";
+import { verifyExport, type ExportVerification } from "../quality/export.js";
+
+export interface WorkspaceOptions {
+  coreBinary?: string;
+  projectPath?: string;
+  documentId?: string;
+  workDir?: string;
+  allowOutside?: boolean;
+}
+
+export interface EvaluationOptions {
+  incremental?: boolean;
+  strict?: boolean;
+  save?: boolean;
+  exportArtifacts?: boolean;
+  render?: boolean;
+  verifyExports?: boolean;
+  outDir?: string;
+  scriptPath?: string;
+}
+
+export interface EvaluationReport {
+  compile: Pick<CompileResult, "diagnostics" | "plan" | "symbols">;
+  ok: boolean;
+  committed: boolean;
+  revision?: number;
+  asserts: EvalResult["asserts"];
+  warnings: string[];
+  symbols: Record<string, { featureId: string; type: string }>;
+  exports: { path: string; format: string; verification?: ExportVerification }[];
+  renders: { path: string; kind: string; bytes: number }[];
+  error?: { code: string; message: string; detail?: unknown };
+}
+
+export class Workspace {
+  readonly coreBinary: string;
+  readonly projectPath?: string;
+  readonly workDir: string;
+  private session: CoreSession | null = null;
+  private state: KmlState | null = null;
+  private outerTx: string | null = null;
+  private snap: Snapshot | null = null;
+
+  constructor(opts: WorkspaceOptions = {}) {
+    this.coreBinary = opts.coreBinary ?? findCoreBinary(opts.workDir ?? process.cwd());
+    this.projectPath = opts.projectPath ? resolve(opts.projectPath) : undefined;
+    this.workDir = resolve(opts.workDir ?? (this.projectPath ? dirname(this.projectPath) : process.cwd()));
+    this.allowOutside = opts.allowOutside ?? false;
+    this.documentId = opts.documentId ?? "headless";
+  }
+
+  private readonly documentId: string;
+  private allowOutside: boolean;
+
+  get current(): CoreSession {
+    if (!this.session) throw new Error("workspace is not open");
+    return this.session;
+  }
+
+  get snapshot(): Snapshot {
+    if (!this.snap) throw new Error("workspace has no snapshot");
+    return this.snap;
+  }
+
+  async open(): Promise<Snapshot> {
+    if (this.session) return this.snapshot;
+    const s = new CoreSession(this.coreBinary, this.documentId);
+    this.session = s;
+    this.snap = await s.start(this.projectPath);
+    if (this.projectPath) {
+      await this.loadState();
+      // Hidden consumed tools are a KML presentation concern; re-apply them
+      // after reopening the native document.
+      for (const featureId of this.state?.hidden ?? []) {
+        if (!this.snap.features.some((f) => f.featureId === featureId)) continue;
+        await s.command(65, { featureId, visible: false }).catch(() => undefined);
+      }
+      if (this.state?.hidden?.length) this.snap = await s.snapshot();
+    }
+    return this.snap;
+  }
+
+  async refresh(): Promise<Snapshot> {
+    this.snap = await this.current.snapshot();
+    return this.snap;
+  }
+
+  async close(): Promise<void> {
+    await this.session?.close();
+    this.session = null;
+  }
+
+  async evaluate(source: string, opts: EvaluationOptions = {}): Promise<EvaluationReport> {
+    const compile = compileKml(source);
+    if (!compile.ok || !compile.program) {
+      return {
+        compile: { diagnostics: compile.diagnostics, plan: compile.plan, symbols: compile.symbols },
+        ok: false,
+        committed: false,
+        asserts: [],
+        warnings: [],
+        symbols: {},
+        exports: [],
+        renders: [],
+        error: { code: compile.diagnostics.find((d) => d.severity === "error")?.code ?? "KML_COMPILE", message: "KML validation failed", detail: compile.diagnostics.filter((d) => d.severity === "error") },
+      };
+    }
+    if (!this.session) await this.open();
+    const snap = await this.refresh();
+    if (opts.incremental && !this.state) {
+      return {
+        compile: { diagnostics: compile.diagnostics, plan: compile.plan, symbols: compile.symbols },
+        ok: false,
+        committed: false,
+        asserts: [],
+        warnings: [],
+        symbols: {},
+        exports: [],
+        renders: [],
+        error: { code: "KML_STATE_MISSING", message: "incremental evaluation needs the state written by the first evaluation (same project path)" },
+      };
+    }
+    const program = compile.program ?? parseKml(source);
+    const runtime = new KmlRuntime({
+      session: this.current,
+      snapshot: snap,
+      state: this.state,
+      incremental: opts.incremental === true,
+      strict: opts.strict !== false,
+      scriptPath: opts.scriptPath,
+      outDir: opts.outDir ?? this.workDir,
+      allowOutside: this.allowOutside,
+    }, program);
+    let result: EvalResult;
+    try {
+      result = await runtime.run(program);
+    } catch (error) {
+      if (error instanceof AssertFailure) {
+        return {
+          compile: { diagnostics: compile.diagnostics, plan: compile.plan, symbols: compile.symbols },
+          ok: false,
+          committed: false,
+          revision: this.snap?.revision,
+          asserts: error.results,
+          warnings: ["transaction rolled back: mandatory assertion failed"],
+          symbols: {},
+          exports: [],
+          renders: [],
+          error: { code: "KML_ASSERT_FAILED", message: error.message, detail: error.results.filter((r) => !r.ok) },
+        };
+      }
+      const e = error as { code?: string; message?: string; line?: number; column?: number; detail?: unknown };
+      return {
+        compile: { diagnostics: compile.diagnostics, plan: compile.plan, symbols: compile.symbols },
+        ok: false,
+        committed: false,
+        asserts: runtime.getAssertions(),
+        warnings: [],
+        symbols: {},
+        exports: [],
+        renders: [],
+        error: { code: e.code ?? "KML_RUNTIME", message: e.message ?? String(error), detail: { line: e.line, column: e.column, detail: e.detail } },
+      };
+    }
+    this.snap = await this.current.snapshot();
+    if (opts.save !== false && this.projectPath) {
+      await this.current.save(this.projectPath);
+      this.state = result.state;
+      await this.writeState();
+    } else {
+      this.state = result.state;
+    }
+    const exports: EvaluationReport["exports"] = [];
+    for (const request of result.exports) {
+      try {
+        const path = this.safePath(request.path);
+        await mkdir(dirname(path), { recursive: true });
+        await this.current.save(path);
+        const verification = request.verify && opts.verifyExports !== false
+          ? await verifyExport(this.current, path, this.coreBinary, request.format)
+          : undefined;
+        exports.push({ path, format: request.format, ...(verification ? { verification } : {}) });
+      } catch (error) {
+        exports.push({
+          path: request.path,
+          format: request.format,
+          verification: { ok: false, path: request.path, format: request.format, bytes: 0, checks: [{ code: "EXPORT_FAILED", ok: false, detail: (error as Error).message }] },
+        });
+      }
+    }
+    const renders: EvaluationReport["renders"] = [];
+    for (const request of result.renders) {
+      const artifacts = await renderToFiles(this.current, this.safePath(request.path), request.options as RenderRequestOptions);
+      renders.push(...artifacts.files.map((f) => ({ path: f.path, kind: f.kind, bytes: f.bytes })));
+    }
+    const failedAssert = result.asserts.filter((a) => !a.ok);
+    return {
+      compile: { diagnostics: compile.diagnostics, plan: compile.plan, symbols: compile.symbols },
+      ok: failedAssert.length === 0 && exports.every((e) => !e.verification || e.verification.ok),
+      committed: result.committed,
+      revision: result.revision,
+      asserts: result.asserts,
+      warnings: result.warnings,
+      symbols: result.symbols,
+      exports,
+      renders,
+      ...(failedAssert.length > 0
+        ? { error: { code: "KML_ASSERT_FAILED", message: `${failedAssert.length} assertion(s) failed`, detail: failedAssert } }
+        : {}),
+    };
+  }
+
+  async beginTransaction(id = `tx${Date.now()}`): Promise<{ transactionId: string; revision: number }> {
+    if (!this.session) await this.open();
+    if (this.outerTx) throw new CoreError("TRANSACTION_BUSY", `transaction ${this.outerTx} is already open`);
+    const r = await this.current.command(27, { transactionId: id });
+    this.outerTx = id;
+    return { transactionId: id, revision: Number(r["revision"] ?? this.snapshot.revision) };
+  }
+
+  async commitTransaction(): Promise<{ transactionId: string; revision: number }> {
+    if (!this.outerTx) throw new CoreError("NO_TRANSACTION", "no workspace transaction is open");
+    const id = this.outerTx;
+    try {
+      await this.current.command(28, { transactionId: id });
+    } finally {
+      this.outerTx = null;
+    }
+    this.snap = await this.current.snapshot();
+    if (this.projectPath) {
+      await this.current.save(this.projectPath);
+      await this.writeState();
+    }
+    return { transactionId: id, revision: this.snap.revision };
+  }
+
+  async rollbackTransaction(): Promise<{ transactionId: string; revision: number }> {
+    if (!this.outerTx) throw new CoreError("NO_TRANSACTION", "no workspace transaction is open");
+    const id = this.outerTx;
+    try {
+      await this.current.command(29, { transactionId: id });
+    } finally {
+      this.outerTx = null;
+    }
+    this.snap = await this.current.snapshot();
+    return { transactionId: id, revision: this.snap.revision };
+  }
+
+  get transactionId(): string | null {
+    return this.outerTx;
+  }
+
+  async undo(): Promise<{ revision: number }> {
+    if (this.outerTx) throw new CoreError("TRANSACTION_OPEN", "commit or rollback the open transaction first");
+    await this.current.command(8, {});
+    this.snap = await this.current.snapshot();
+    if (this.projectPath) {
+      await this.current.save(this.projectPath);
+      await this.writeState();
+    }
+    return { revision: this.snap.revision };
+  }
+
+  async redo(): Promise<{ revision: number }> {
+    if (this.outerTx) throw new CoreError("TRANSACTION_OPEN", "commit or rollback the open transaction first");
+    await this.current.command(9, {});
+    this.snap = await this.current.snapshot();
+    if (this.projectPath) {
+      await this.current.save(this.projectPath);
+      await this.writeState();
+    }
+    return { revision: this.snap.revision };
+  }
+
+  async checkpoint(label = "checkpoint"): Promise<{ path: string; revision: number }> {
+    if (!this.projectPath) throw new Error("checkpoint requires a project path");
+    await this.saveProject();
+    const dir = join(dirname(this.projectPath), ".kreoda-checkpoints");
+    await mkdir(dir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const base = this.projectPath.split(/[\\/]/).pop() ?? "model.icad";
+    const path = join(dir, `${stamp}-${label.replace(/[^A-Za-z0-9_-]/g, "_")}-${base}`);
+    await copyFile(this.projectPath, path);
+    return { path, revision: this.snapshot.revision };
+  }
+
+  async restoreCheckpoint(path: string): Promise<Snapshot> {
+    const p = this.safePath(path);
+    await this.session?.close();
+    const s = new CoreSession(this.coreBinary, this.documentId);
+    this.session = s;
+    this.snap = await s.start(p);
+    if (this.projectPath && p !== this.projectPath) {
+      await s.save(this.projectPath);
+    }
+    return this.snap;
+  }
+
+  async saveProject(path = this.projectPath): Promise<string> {
+    if (!path) throw new Error("no project path configured");
+    if (!this.session) await this.open();
+    const target = this.safePath(path);
+    await mkdir(dirname(target), { recursive: true });
+    await this.current.save(target);
+    return target;
+  }
+
+  async validate(opts: { minWallMm?: number; includeThickness?: boolean; featureId?: string } = {}): Promise<ValidationReport> {
+    if (!this.session) await this.open();
+    return validateModel(this.current, opts);
+  }
+
+  async export(format: string, path: string, verify = true): Promise<ExportVerification> {
+    if (!this.session) await this.open();
+    const target = this.safePath(path);
+    await mkdir(dirname(target), { recursive: true });
+    const ext = format.toLowerCase();
+    if (!["icad", "step", "stp", "stl", "3mf", "obj", "gltf", "glb"].includes(ext)) throw new Error(`unsupported export format ${format}`);
+    await this.current.save(target);
+    return verify
+      ? verifyExport(this.current, target, this.coreBinary, ext === "stp" ? "step" : ext)
+      : { ok: true, path: target, format: ext, bytes: (await stat(target)).size, checks: [] };
+  }
+
+  async render(path: string, opts: RenderRequestOptions = {}): Promise<{ files: { path: string; kind: string; bytes: number }[]; warnings: string[] }> {
+    if (!this.session) await this.open();
+    return renderToFiles(this.current, this.safePath(path), opts);
+  }
+
+  async printCheck(opts: {
+    profile?: string;
+    material?: string;
+    minWallMm?: number;
+    overhangDeg?: number;
+    visualPath?: string;
+  } = {}): Promise<{
+    profile: PrintProfile;
+    material: string;
+    findings: Finding[];
+    summary: { errors: number; warnings: number; info: number };
+    orientations: ReturnType<typeof suggestOrientations>;
+    massEstimateG: number | null;
+    visualMap?: string;
+  }> {
+    if (!this.session) await this.open();
+    const profile = PRINT_PROFILES[opts.profile ?? "bambu-x1c"] ?? PRINT_PROFILES["generic-fdm"]!;
+    const material = opts.material ?? "pla";
+    const bodies = await loadRenderBodies(this.current);
+    const findings: Finding[] = [];
+    let mass = 0;
+    const triangleColors = new Map<string, Uint8Array>();
+    for (const body of bodies) {
+      let thickness: number | null = null;
+      let com: [number, number, number] | null = null;
+      try {
+        const t = await this.current.query<{ minimumThicknessMm: number | null }>("measureMinimumThickness", { featureId: body.name, maxSamples: 512 });
+        thickness = t.minimumThicknessMm;
+      } catch {
+        thickness = null;
+      }
+      try {
+        const m = await this.current.query<{ centroidMm: [number, number, number]; massKg: number }>("measureMassProperties", {
+          featureId: body.name,
+          densityKgPerM3: profile.materials[material]?.densityKgPerM3 ?? 0,
+        });
+        com = m.centroidMm;
+        mass += m.massKg * 1000;
+      } catch {
+        com = null;
+      }
+      const bodyFindings = checkMeshForPrint(body, {
+        profile,
+        material,
+        exactMinimumThicknessMm: thickness,
+        centerOfMassMm: com,
+        ...(opts.minWallMm !== undefined ? { minWallMm: opts.minWallMm } : {}),
+        ...(opts.overhangDeg !== undefined ? { overhangDeg: opts.overhangDeg } : {}),
+      });
+      findings.push(...bodyFindings);
+      const mask = bodyFindings.find((f) => f.triangleMask)?.triangleMask;
+      if (mask) triangleColors.set(body.name, mask);
+    }
+    const summary = {
+      errors: findings.filter((f) => f.severity === "error").length,
+      warnings: findings.filter((f) => f.severity === "warning").length,
+      info: findings.filter((f) => f.severity === "info").length,
+    };
+    const first = bodies[0];
+    const orientations = first ? suggestOrientations(first, profile) : [];
+    let visualMap: string | undefined;
+    if (opts.visualPath && bodies.length > 0) {
+      const artifacts = await renderToFiles(this.current, this.safePath(opts.visualPath), { views: ["iso", "front"], width: 900, height: 700 }, triangleColors);
+      visualMap = artifacts.files[0]?.path;
+    }
+    return { profile, material, findings, summary, orientations, massEstimateG: mass || null, ...(visualMap ? { visualMap } : {}) };
+  }
+
+  async inspect(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+    if (!this.session) await this.open();
+    switch (method) {
+      case "summary":
+      case "model": {
+        const snap = await this.refresh();
+        const tips = snap.features.filter((f) => f.bodyTip);
+        return {
+          documentId: snap.documentId,
+          revision: snap.revision,
+          units: "mm",
+          featureCount: snap.features.length,
+          bodies: tips.map((f) => ({
+            id: f.bodyId ?? f.featureId,
+            tip: f.featureId,
+            type: f.type,
+            volumeMm3: f.volumeMm3,
+            visible: f.bodyVisible,
+            status: f.status,
+          })),
+          sketches: snap.sketches.map((s) => ({ id: s.featureId, plane: s.planeKind, points: s.points, constraints: s.constraints })),
+        };
+      }
+      case "features":
+        return (await this.refresh()).features.map(compactFeature);
+      case "body": {
+        const id = String(params["id"] ?? params["featureId"] ?? "");
+        if (!id) throw new CoreError("BAD_PARAMS", "body inspect needs id");
+        const snap = await this.refresh();
+        const f = snap.features.find((x) => x.featureId === id || x.bodyId === id || x.bodyTip);
+        if (!f) throw new CoreError("NOT_FOUND", `no body ${id}`);
+        return { ...compactFeature(f), history: snap.features.filter((x) => x.bodyId === f.bodyId).map(compactFeature) };
+      }
+      case "faces":
+      case "edges": {
+        const featureId = String(params["featureId"] ?? params["id"] ?? "");
+        const mapped: Record<string, unknown> = { ...params };
+        delete mapped["method"];
+        if (featureId && !mapped["featureId"]) mapped["featureId"] = featureId;
+        if (!mapped["featureId"]) {
+          const snap = await this.refresh();
+          const tip = snap.features.find((f) => f.bodyTip);
+          if (tip) mapped["featureId"] = tip.featureId;
+        }
+        const r = await this.current.query<Record<string, unknown[]>>(method === "faces" ? "findFaces" : "findEdges", mapped);
+        return { ...r, basis: "occt-persistent-topology" };
+      }
+      case "volume":
+      case "area":
+      case "bbox":
+      case "mass": {
+        const featureId = params["featureId"] ?? params["id"];
+        if (!featureId) {
+          const { modelMetrics } = await import("../geometry/model.js");
+          const m = await modelMetrics(this.current, await this.refresh(), typeof params["densityKgPerM3"] === "number" ? params["densityKgPerM3"] : 0);
+          if (method === "bbox") return { bboxMm: m.bboxMm, solidCount: m.solids, bodyCount: m.bodies, basis: "brep-displayed-solids" };
+          if (method === "volume") return { volumeMm3: m.volumeMm3, bodies: m.bodies, solids: m.solids, basis: "brep-displayed-solids" };
+          if (method === "mass") return { massKg: m.massKg, volumeMm3: m.volumeMm3, basis: "brep-displayed-solids" };
+          return this.current.query("measureArea", { ...params });
+        }
+        const q = method === "bbox" ? "getBoundingBox" : method === "mass" ? "measureMassProperties" : method === "area" ? "measureArea" : "measureVolume";
+        return this.current.query(q, { ...params, featureId });
+      }
+      case "distance":
+      case "angle":
+        return this.current.query(method === "distance" ? "measureDistance" : "measureAngle", params);
+      case "thickness":
+        return this.current.query("measureMinimumThickness", params);
+      case "interference":
+        return this.current.query("measureInterferences", params);
+      case "validate":
+        return this.current.query("validateDocument", params);
+      case "radius":
+      case "diameter":
+        return this.current.query(method === "radius" ? "measureRadius" : "measureDiameter", params);
+      case "manipulators":
+        return this.current.query("getManipulators", params);
+      case "select": {
+        // Semantic selector evaluation against a feature tip.
+        const { resolveSelector } = await import("../geometry/selectors.js");
+        const selector = params["selector"] as never;
+        if (!selector) throw new CoreError("BAD_PARAMS", "select needs selector");
+        const featureId = String(params["featureId"] ?? (await this.refresh()).features.find((f) => f.bodyTip)?.featureId ?? "");
+        const items = await resolveSelector({ session: this.current, featureId, snapshot: () => this.current.snapshot() }, selector);
+        return { entities: items, count: items.length, basis: "persistent-topology" };
+      }
+      case "topology": {
+        const snap = await this.refresh();
+        const tip = snap.features.find((f) => f.bodyTip);
+        if (!tip) return { bodies: [], revision: snap.revision };
+        const faces = await this.current.query<{ faces: { surfaceType?: string; radiusMm?: number }[] }>("findFaces", { featureId: tip.featureId });
+        const edges = await this.current.query<{ edges: { curveType?: string }[] }>("findEdges", { featureId: tip.featureId });
+        const counts: Record<string, number> = {};
+        for (const f of faces.faces) counts[f.surfaceType ?? "other"] = (counts[f.surfaceType ?? "other"] ?? 0) + 1;
+        const edgeCounts: Record<string, number> = {};
+        for (const e of edges.edges) edgeCounts[e.curveType ?? "other"] = (edgeCounts[e.curveType ?? "other"] ?? 0) + 1;
+        return { featureId: tip.featureId, faceCount: faces.faces.length, edgeCount: edges.edges.length, surfaces: counts, curves: edgeCounts };
+      }
+      default:
+        throw new CoreError("BAD_PARAMS", `unknown inspect method ${method}`);
+    }
+  }
+
+  private async loadState(): Promise<void> {
+    if (!this.projectPath) return;
+    const p = statePath(this.projectPath);
+    try {
+      const text = await readFile(p, "utf8");
+      const parsed = JSON.parse(text) as KmlState;
+      if (parsed.version === 1) this.state = parsed;
+    } catch {
+      this.state = null;
+    }
+  }
+
+  private async writeState(): Promise<void> {
+    if (!this.projectPath || !this.state) return;
+    const p = statePath(this.projectPath);
+    await mkdir(dirname(p), { recursive: true });
+    await writeFile(p, JSON.stringify(this.state, null, 2), "utf8");
+  }
+
+  get kmlState(): KmlState | null {
+    return this.state;
+  }
+
+  safePath(raw: string): string {
+    const p = isAbsolute(raw) ? resolve(raw) : resolve(this.workDir, raw);
+    if (!this.allowOutside) {
+      const rel = relative(this.workDir, p);
+      if (rel.startsWith("..") || isAbsolute(rel)) throw new Error(`path escapes the workspace: ${raw}`);
+    }
+    return p;
+  }
+}
+
+function statePath(project: string): string {
+  return `${project}.kmlstate.json`;
+}
+
+function compactFeature(f: Snapshot["features"][number]): Record<string, unknown> {
+  return {
+    id: f.featureId,
+    type: f.type,
+    ...(f.bodyId ? { body: f.bodyId } : {}),
+    ...(f.bodyTip ? { tip: true } : {}),
+    params: f.paramsMm,
+    deps: f.dependsOn,
+    ...(f.volumeMm3 !== undefined ? { volumeMm3: Math.round(f.volumeMm3 * 1e3) / 1e3 } : {}),
+    ...(f.geometryCurrent === false ? { status: f.status, error: f.error } : {}),
+  };
+}

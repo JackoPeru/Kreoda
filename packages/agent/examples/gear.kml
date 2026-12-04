@@ -1,0 +1,17 @@
+kml 1
+units(mm)
+
+# Parametric gear: exact pitch/root/tip radii, declared trapezoidal flanks.
+module = 2
+teeth = 24
+thickness = 10
+bore = 8
+
+gear =
+  gear(module=module, teeth=teeth, thickness=thickness, bore=bore) @gear
+
+assert valid(gear)
+assert diameter(holes(d=bore)) == 8mm
+
+export(gear, "gear.step")
+render(gear, path="gear.png", views=["iso", "top"], width=900, height=700)

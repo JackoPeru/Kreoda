@@ -30,6 +30,7 @@ void DocumentStore::create(const std::string& documentId) {
   revision_ = 0;
   referencePlanesJson_ = "[]";
   features_.clear();
+  hiddenFeatures_.clear();
 }
 
 void DocumentStore::commit() {
@@ -92,6 +93,19 @@ void DocumentStore::restoreSnapshot(
   documentId_ = documentId;
   revision_ = revision;
   features_ = entries;
+  hiddenFeatures_.clear();
+}
+
+void DocumentStore::setFeatureHidden(const std::string& featureId,
+                                     bool hidden) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (hidden) hiddenFeatures_.insert(featureId);
+  else hiddenFeatures_.erase(featureId);
+}
+
+bool DocumentStore::isFeatureHidden(const std::string& featureId) const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return hiddenFeatures_.count(featureId) > 0;
 }
 
 }  // namespace kreoda

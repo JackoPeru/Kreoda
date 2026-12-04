@@ -1,0 +1,26 @@
+{
+  "name": "@kreoda/agent",
+  "version": "0.2.0",
+  "description": "Kreoda headless AI-first CAD: KML, MCP, CLI, inspection, validation, rendering, print checks and autonomous agent",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "kreoda": "./bin/kreoda.mjs"
+  },
+  "scripts": {
+    "build": "node ../../node_modules/typescript/bin/tsc -p tsconfig.json",
+    "test": "node --test --test-concurrency=1 dist/test/",
+    "lint": "node ../../node_modules/typescript/bin/tsc --noEmit -p tsconfig.json",
+    "cli": "node bin/kreoda.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.1",
+    "typescript": "~5.9.3"
+  },
+  "license": "UNLICENSED",
+  "private": true
+}

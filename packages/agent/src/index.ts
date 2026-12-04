@@ -1,0 +1,15 @@
+export { CoreSession, CoreError, COMMAND, type FeatureSummary, type Snapshot } from "./core/session.js";
+export { findCoreBinary } from "./core/locate.js";
+export { parseKml, compileKml } from "./kml/index.js";
+export { KmlRuntime, type EvalResult, type KmlState } from "./kml/runtime.js";
+export { Workspace, type EvaluationReport, type WorkspaceOptions } from "./api/workspace.js";
+export { validateModel, type ValidationReport } from "./quality/validate.js";
+export { checkMeshForPrint, meshStats, PRINT_PROFILES, suggestOrientations, type Finding, type PrintProfile } from "./quality/print.js";
+export { verifyExport, type ExportVerification } from "./quality/export.js";
+export { renderToFiles, loadRenderBodies } from "./render/service.js";
+export { McpServer } from "./mcp/server.js";
+export { AutonomousAgent, extractRequirements } from "./agent/loop.js";
+export { OpenAICompatibleProvider, ScriptedProvider } from "./agent/provider.js";
+export { BENCH_TASKS } from "./bench/tasks.js";
+export { runKernelBench, runAgentBench } from "./bench/run.js";
+export { specText, MCP_TOOLS, TOKENIZER_ID } from "./spec/catalog.js";

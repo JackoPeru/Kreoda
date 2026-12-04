@@ -1,0 +1,33 @@
+kml 1
+units(mm)
+
+# Parametric L-bracket with two mounting holes.
+width = 50
+depth = 40
+thickness = 8
+extrusion = 25
+hole_d = 5
+
+profile = polygon([
+  (0, 0),
+  (width, 0),
+  (width, thickness),
+  (thickness, thickness),
+  (thickness, depth),
+  (0, depth)
+], plane=xy)
+
+bracket =
+  profile
+  |> extrude(extrusion)
+  |> holes(d=hole_d, at=[(-18, -15), (-18, 15)]) @mounting_holes
+
+assert valid(bracket)
+assert width(bracket) == 50mm
+assert depth(bracket) == 40mm
+assert height(bracket) == 25mm
+assert hole_count(bracket) == 2
+
+export(bracket, "bracket.step")
+export(bracket, "bracket.stl")
+render(bracket, path="bracket.png", views=["iso", "front"], width=900, height=700)

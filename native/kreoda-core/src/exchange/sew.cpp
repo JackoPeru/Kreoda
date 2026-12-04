@@ -342,6 +342,7 @@ bool CollectExportRecords(std::vector<ShapeRecord>* records, std::string* error)
       records->clear();
       return false;
     }
+    if (DocumentStore::instance().isFeatureHidden(rec.featureId)) continue;
     if (rec.type != "Instance" &&
         std::find(tips.begin(), tips.end(), rec.featureId) == tips.end()) continue;
     if (rec.shape.IsNull()) {

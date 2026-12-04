@@ -1,0 +1,168 @@
+// Compact, progressive specification used by MCP `spec` and the CLI.
+export const TOKENIZER_ID = "kreoda-proxy-v1 (UTF-8 bytes + identifier/punctuation split; not a BPE model tokenizer)";
+
+export const CORE_SPEC = `KREODA MODELING LANGUAGE 1 (KML)
+Units are mm; numbers accept mm cm m in deg rad. Bare numbers use the document unit (default mm).
+Assignment:  body = box(w,d,h) |> fillet(edges.vertical, r=2) |> shell(t=2, open=faces.top) |> holes(d=4, at=[(-40,-20),(40,20)])
+Pipeline operations create parametric B-Rep features in the authoritative OCCT core; each keeps history.
+Constructors: box(width,depth,height) (Z-up), cylinder(r,h), sphere(r), polygon(points,plane=xy)
+Operations: extrude(d), revolve(angle), union(shape), subtract(shape), intersect(shape), fillet(edges,r), chamfer(edges,d), shell(t,open=faces), hole(d,at=(x,y),face=faces.top,through=true,depth=), holes(...), mirror(axis.x|y|z), linear(count,spacing,axis), circular(count,angle,axis), translate(x,y,z), rotate(x,y,z)
+Selectors: faces.top|bottom|side|planar|cylindrical(d=)|parallel_to(axis.z); edges.vertical|horizontal|outer|circular|parallel_to(axis.z); holes(d=)
+Assertions (mandatory, roll back on failure): valid(s), volume(s), width/height/depth(s), bbox(s), thickness(s), diameter(sel), hole_count(s), distance(a,b), clearance(a,b), no_interference(a,b), symmetry(s,axis.x), near(a,b,tol), mass(s,density)
+Edit one parameter without rebuilding: set body.width = 120   |   set h1.diameter = 5
+Labels: ... |> hole(d=4) @h1
+Exports: export(body,"part.step") (icad step stl 3mf obj gltf glb)
+Render: render(body,path="preview.png",views=["iso","front","top","right"],width=1200,height=800)
+Functions: fn plate(w,d,t=3) { p = box(w,d,t) return p }
+Repeats: for i in 0..3 { ... }
+Comments: # or //. Header: kml 1.`;
+
+export const TOPICS: Record<string, string> = {
+  overview: CORE_SPEC,
+  kml: CORE_SPEC,
+  selectors: `SEMANTIC SELECTORS (resolved through persistent topology, never array indices)
+faces.top|bottom: plane normal +Z/-Z, highest/lowest centroid
+faces.side: vertical planar faces; faces.planar|cylindrical|spherical|conical|toric
+faces.parallel_to(axis.z) / faces.perpendicular_to(axis.z)
+faces.cylindrical(radius=5) or (diameter=10)
+edges.vertical|horizontal: straight edges parallel/perpendicular to Z
+edges.outer: edges touching the body bounding-box boundary; combine edges.vertical.outer
+edges.circular; holes(d=6)
+Ambiguity returns SELECTOR_AMBIGUOUS with candidate persistent IDs; empty returns SELECTOR_EMPTY.`,
+  inspect: `INSPECT (headless, deterministic)
+summary/features/body/faces/edges/volume/area/bbox/mass/distance/angle/thickness/interference/validate/radius/diameter/manipulators/topology/select.
+All measurements come from OCCT B-Rep or the derived tessellation; bases are labelled exact|heuristic|estimate.
+Volumes mm3, areas mm2, lengths mm. Selected scope uses featureId/bodyId/referenceId.`,
+  print: `KREODA PRINT (FDM)
+Profiles: bambu-x1c, bambu-p1s, bambu-a1, prusa-mk4, generic-fdm. Materials: pla/petg/abs per profile.
+Exact: bed fit, B-Rep sampled minimum thickness, B-Rep volume, export round-trip.
+Heuristic: overhang area, bridge candidates, multiple shells, small details, stability/tipping.
+Estimate: mass (solid, no infill; density from profile). Not a slicer; never a structural safety claim.
+Visual map colours: green=ok, yellow=bridge, orange/red=overhang conditions; use inspect/print output for non-multimodal agents.`,
+  render: `HEADLESS RENDER (CPU software rasterizer, no GPU/Electron)
+Views: iso, front, back, left, right, top, bottom; four-view composite; wireframe; x-ray; section (axis+offset); exploded; highlighted faces.
+PNG raster + SVG dimensioned blueprint. The SVG uses raster hidden-line removal (approximate, declared) and bounding-box dimensions.`,
+  errors: `ERROR ENVELOPE
+Every failure returns a stable code, message and, when available, feature/entity, measured and required values, and suggestions.
+KML codes: KML_PARSE, KML_TYPE, KML_UNDEFINED, KML_SELECTOR_EMPTY, KML_SELECTOR_AMBIGUOUS, KML_REBUILD_REQUIRED, KML_ASSERT_FAILED, KML_PATH.
+Quality codes: GEOM_BREP_INVALID, GEOM_MESH_NON_MANIFOLD, GEOM_INTERFERENCE, GEOM_WALL_TOO_THIN, PRINT_BED_EXCEEDED, PRINT_OVERHANG, PRINT_WALL_TOO_THIN, PRINT_UNSTABLE, EXPORT_*.
+A failed mandatory assertion rolls the whole call back.`,
+  components: `PARAMETRIC GENERATORS (composed from typed B-Rep operations)
+gear(module,teeth,thickness,bore=0,pressureAngle=20): exact pitch/root/tip radii; trapezoidal tooth approximation is declared.
+bearing_seat(od,id,width,plate=,thickness=): cylindrical pocket + through bore (nominal fit).
+dovetail(width,height,depth,neck=): block with trapezoidal cutter.
+snap_hook(length,base=,height=,hook=,thickness=): cantilever profile; no strain simulation.
+hinge(length=,width=,plate=,barrel=,pin=): knuckle leaf with pin bore; pair with a mirrored leaf.
+Real helical threads are not claimed by this build.`,
+  workflow: `AGENT WORKFLOW
+1 model: send one KML program with all operations, asserts, and optional render/export. Atomic.
+2 inspect: query only the scope you need (summary, faces, thickness, interference). Prefer semantic selectors.
+3 Fix with a small KML edit (set body.width=... or set h1.diameter=...) using the same project.
+4 Re-run mandatory assertions; only a committed revision is success.
+5 export with verification; render only when a human or multimodal model needs it.`,
+  limits: `HONEST LIMITS
+- Helical thread geometry and gear involute flanks are not native features; gear flanks are a declared trapezoidal approximation, threads are not modelled.
+- Hidden-line removal in blueprints is raster-approximate.
+- Overhang/bridge/stability checks are heuristics; the slicer remains authoritative.
+- Standalone MCP owns one headless document; live Desktop/Quest co-editing uses the existing authenticated session bridge, not this process.
+- Linux build must be produced from source with OCCT; Windows binaries are not portable.`,
+};
+
+export const MCP_TOOLS = [
+  {
+    name: "model",
+    description: "Run atomic KML model/edits; asserts and optional analysis.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        script: { type: "string" },
+        project: { type: "string" },
+        incremental: { type: "boolean" },
+        strict: { type: "boolean" },
+        save: { type: "boolean" },
+        analyze: { type: "boolean" },
+      },
+      required: ["script"],
+    },
+  },
+  {
+    name: "inspect",
+    description: "Query summary/features/faces/edges/measure/validate/select.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        method: { type: "string", description: "summary|features|body|faces|edges|volume|area|bbox|mass|distance|angle|thickness|interference|validate|radius|diameter|manipulators|topology|select" },
+        params: { type: "object" },
+        project: { type: "string" },
+      },
+      required: ["method"],
+    },
+  },
+  {
+    name: "transaction",
+    description: "Atomicity and history.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", description: "begin|commit|rollback|undo|redo|checkpoint|restore|status" },
+        label: { type: "string" },
+        path: { type: "string" },
+      },
+      required: ["action"],
+    },
+  },
+  {
+    name: "export",
+    description: "Verified export and CPU render/blueprint.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        format: { type: "string", description: "step|stl|3mf|obj|gltf|glb|icad" },
+        path: { type: "string" },
+        verify: { type: "boolean" },
+        render: { type: "string" },
+        views: { type: "array", items: { type: "string" } },
+        blueprint: { type: "string" },
+        width: { type: "number" },
+        height: { type: "number" },
+        section: { type: "object" },
+        explodeMm: { type: "number" },
+        mode: { type: "string", enum: ["shaded", "wireframe", "xray"] },
+      },
+    },
+  },
+  {
+    name: "spec",
+    description: "Progressive docs.",
+    inputSchema: {
+      type: "object",
+      properties: { topic: { type: "string" } },
+    },
+  },
+] as const;
+
+/** Deterministic proxy token count: bytes + identifier/punctuation splitting.
+ * Reported explicitly instead of pretending to be a BPE tokenizer. */
+export function proxyTokens(text: string): number {
+  const chunks = text.match(/[A-Za-z0-9_]+|[^\sA-Za-z0-9_]/g) ?? [];
+  return chunks.length + Math.ceil(text.replace(/[A-Za-z0-9_\s]/g, "").length / 2);
+}
+
+export function toolSchemaProxyTokens(): number {
+  return proxyTokens(JSON.stringify(MCP_TOOLS));
+}
+
+export function specText(topic?: string): string {
+  if (!topic) {
+    return [
+      CORE_SPEC.split("\n").slice(0, 14).join("\n"),
+      "",
+      `TOPICS: ${Object.keys(TOPICS).join(", ")}`,
+      `MCP tools: ${MCP_TOOLS.map((t) => t.name).join(", ")}`,
+      `tokenizer: ${TOKENIZER_ID}`,
+      `tool schema proxy tokens: ${toolSchemaProxyTokens()}`,
+      `topic byte sizes: ${Object.entries(TOPICS).map(([k, v]) => `${k}=${Buffer.byteLength(v)}B`).join(", ")}`,
+    ].join("\n");
+  }
+  return TOPICS[topic] ?? `unknown topic ${topic}; available: ${Object.keys(TOPICS).join(", ")}`;
+}
