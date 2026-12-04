@@ -115,6 +115,17 @@ function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, Math.min(ms, remainingMs())));
 }
 
+function bounded(operation, label, timeoutMs = 30000) {
+  const limit = Math.max(1000, Math.min(timeoutMs, remainingMs()));
+  let timer;
+  return Promise.race([
+    operation,
+    new Promise((_resolve, reject) => {
+      timer = setTimeout(() => reject(new Error("timeout at " + label)), limit);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 async function waitFor(label, check, timeoutMs) {
   const end = Math.min(deadline, Date.now() + timeoutMs);
   while (Date.now() < end) {
@@ -130,7 +141,8 @@ function safeChildEnvironment() {
   for (const name of [
     "SystemRoot", "SystemDrive", "WINDIR", "PATH", "LOCALAPPDATA", "APPDATA",
     "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "PROGRAMDATA", "USERNAME",
-    "USERDOMAIN", "ComSpec", "TEMP", "TMP", "TMPDIR",
+    "USERDOMAIN", "ComSpec", "ProgramFiles", "ProgramW6432", "PSModulePath",
+    "TEMP", "TMP", "TMPDIR",
   ]) {
     if (process.env[name]) env[name] = process.env[name];
   }
@@ -138,14 +150,18 @@ function safeChildEnvironment() {
 }
 
 function powershellPath() {
-  return path.join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const candidates = [
+    path.join(process.env.ProgramFiles ?? "C:\\Program Files", "PowerShell", "7", "pwsh.exe"),
+    ...(process.env.PATH ?? "").split(path.delimiter).map((directory) => path.join(directory, "pwsh.exe")),
+  ];
+  return candidates.find((candidate) => fs.existsSync(candidate)) ?? null;
 }
 
 function runPowerShell(body, payload, timeoutMs = 30000) {
   const executable = powershellPath();
-  requireThat(fs.existsSync(executable), "hosted Windows PowerShell unavailable");
+  requireThat(executable !== null, "PowerShell Core (pwsh.exe) unavailable on hosted runner");
   const payloadLiteral = Buffer.from(JSON.stringify(payload), "utf8").toString("base64");
-  const source = "$ErrorActionPreference = 'Stop'\n$payload = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" +
+  const source = "$ErrorActionPreference = 'Stop'\nWrite-Output '__KREODA_PS_READY__'\n$payload = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" +
     payloadLiteral + "')) | ConvertFrom-Json\n" + body;
   const encoded = Buffer.from(source, "utf16le").toString("base64");
   const limit = Math.max(1000, Math.min(timeoutMs, remainingMs()));
@@ -158,18 +174,29 @@ function runPowerShell(body, payload, timeoutMs = 30000) {
     });
     let stdout = "";
     let settled = false;
-    const timer = setTimeout(() => {
+    let ready = false;
+    let bodyTimer;
+    const fail = (message) => {
       if (settled) return;
       settled = true;
+      clearTimeout(startupTimer);
+      clearTimeout(bodyTimer);
       child.kill();
-      reject(new Error("timeout in Windows verification helper"));
-    }, limit);
+      reject(new Error(message));
+    };
+    const startupTimer = setTimeout(() => fail("timeout starting PowerShell helper"), 20000);
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
       stdout += chunk;
+      if (!ready && stdout.includes("__KREODA_PS_READY__")) {
+        ready = true;
+        clearTimeout(startupTimer);
+        bodyTimer = setTimeout(() => fail("timeout in PowerShell verification command"), limit);
+      }
       if (stdout.length > 128 * 1024 && !settled) {
         settled = true;
-        clearTimeout(timer);
+        clearTimeout(startupTimer);
+        clearTimeout(bodyTimer);
         child.kill();
         reject(new Error("Windows verification helper output exceeded limit"));
       }
@@ -177,15 +204,18 @@ function runPowerShell(body, payload, timeoutMs = 30000) {
     child.once("error", () => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      clearTimeout(startupTimer);
+      clearTimeout(bodyTimer);
       reject(new Error("Windows verification helper could not start"));
     });
     child.once("close", (code) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
-      if (code !== 0) reject(new Error("Windows verification helper failed closed"));
-      else resolve(stdout.trim());
+      clearTimeout(startupTimer);
+      clearTimeout(bodyTimer);
+      if (!ready) reject(new Error("PowerShell helper exited before its startup marker"));
+      else if (code !== 0) reject(new Error("PowerShell verification command failed closed"));
+      else resolve(stdout.replace("__KREODA_PS_READY__", "").trim());
     });
   });
 }
@@ -306,7 +336,11 @@ async function readStartMenuShortcut(installRoot, version) {
   const parsed = output ? JSON.parse(output) : [];
   const matches = Array.isArray(parsed) ? parsed : [parsed];
   if (matches.length !== 1) return null;
-  return { ...matches[0], modifiedAt: fs.statSync(matches[0].path).mtimeMs };
+  try {
+    return { ...matches[0], modifiedAt: fs.statSync(matches[0].path).mtimeMs };
+  } catch {
+    return null;
+  }
 }
 
 function inspectVersion(installRoot, version) {
@@ -371,7 +405,7 @@ async function installUpdateDialogResponder(electronApp) {
       defer: true,
     },
   ];
-  const installed = await electronApp.evaluate(({ app, dialog }, allowlist) => {
+  const installed = await bounded(electronApp.evaluate(({ app, dialog }, allowlist) => {
     const original = dialog.showMessageBox.bind(dialog);
     globalThis.__kreodaUpgradeDialogProof = [];
     globalThis.__kreodaUpgradeResumeInstall = null;
@@ -397,29 +431,32 @@ async function installUpdateDialogResponder(electronApp) {
       });
     };
     return typeof original === "function" && app.isPackaged;
-  }, expected);
+  }, expected), "install exact update dialog responder");
   requireThat(installed === true, "could not install exact-dialog Playwright responder");
 }
 
 async function waitForUpdateDialogs(electronApp) {
   return waitFor("the two exact signed update dialogs", async () => {
-    const proof = await electronApp.evaluate(() => globalThis.__kreodaUpgradeDialogProof ?? []);
+    const proof = await bounded(
+      electronApp.evaluate(() => globalThis.__kreodaUpgradeDialogProof ?? []),
+      "read update dialog proof",
+    );
     if (proof.length > 2) throw new Error("unexpected extra updater dialog");
     return proof.length === 2 ? proof : null;
   }, 15 * 60 * 1000);
 }
 
 async function resumeVerifiedInstallDialog(electronApp) {
-  const resumed = await electronApp.evaluate(() => {
+  const resumed = await bounded(electronApp.evaluate(() => {
     const resume = globalThis.__kreodaUpgradeResumeInstall;
     if (typeof resume !== "function") return false;
     resume();
     return true;
-  });
+  }), "resume verified install dialog");
   requireThat(resumed === true, "verified install dialog was not pending for the normal close action");
 }
 
-async function launchPackaged(electron, exe, profile, expectedVersion, expectedAsar, afterLaunch) {
+async function launchPackaged(electron, exe, profile, expectedVersion, expectedAsar, afterLaunch, onStarted) {
   const launchEnv = safeChildEnvironment();
   requireThat(!Object.hasOwn(launchEnv, "KREODA_BACKGROUND_TEST"),
     "background test override must remain unset");
@@ -431,14 +468,15 @@ async function launchPackaged(electron, exe, profile, expectedVersion, expectedA
     timeout: Math.min(60000, remainingMs()),
   });
   try {
+    if (onStarted) onStarted(app);
     if (afterLaunch) await afterLaunch(app);
-    const identity = await app.evaluate(({ app: electronApp }) => ({
+    const identity = await bounded(app.evaluate(({ app: electronApp }) => ({
       packaged: electronApp.isPackaged,
       version: electronApp.getVersion(),
       executable: process.execPath,
       appPath: electronApp.getAppPath(),
       userData: electronApp.getPath("userData"),
-    }));
+    })), "attest packaged " + expectedVersion + " identity");
     requireThat(identity.packaged && identity.version === expectedVersion &&
       samePath(identity.executable, exe) && samePath(identity.appPath, expectedAsar) &&
       samePath(identity.userData, profile),
@@ -448,77 +486,75 @@ async function launchPackaged(electron, exe, profile, expectedVersion, expectedA
       state: "visible",
       timeout: Math.min(60000, remainingMs()),
     });
-    return { app, window, identity, pid: await app.evaluate(() => process.pid), startedAt };
+    return { app, window, identity, pid: await bounded(app.evaluate(() => process.pid),
+      "attest packaged " + expectedVersion + " PID"), startedAt };
   } catch (error) {
-    await app.close().catch(() => {});
     throw error;
   }
 }
 
-async function findLifecycleProcesses(exe, since, event, version) {
+async function closePackaged(app) {
+  await bounded(app.close(), "close packaged app", 60000);
+}
+
+async function findRecentKreodaProcesses(exe, since) {
   const body = [
-    "$items = @(Get-CimInstance Win32_Process -Filter \"Name='Kreoda.exe'\" -ErrorAction SilentlyContinue |",
-    "  Where-Object { $_.ExecutablePath -and $_.ExecutablePath.Equals($payload.exe, [StringComparison]::OrdinalIgnoreCase) -and",
-    "    $_.CommandLine -and $_.CommandLine.IndexOf($payload.event, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and",
-    "    $_.CommandLine.IndexOf($payload.version, [StringComparison]::OrdinalIgnoreCase) -ge 0 } |",
-    "  ForEach-Object {",
-    "    $created = ([DateTime]$_.CreationDate).ToUniversalTime()",
-    "    if ($created -ge [DateTime]::Parse($payload.since).ToUniversalTime()) {",
-    "      [PSCustomObject]@{ pid = [int]$_.ProcessId; path = [string]$_.ExecutablePath;",
-    "        command = [string]$_.CommandLine; created = $created.ToString('o') }",
-    "    }",
-    "  })",
+    "$items = @()",
+    "foreach ($process in @(Get-Process -Name Kreoda -ErrorAction SilentlyContinue)) {",
+    "  try {",
+    "    $processPath = [IO.Path]::GetFullPath($process.Path)",
+    "    $started = $process.StartTime.ToUniversalTime()",
+    "  } catch { throw 'Kreoda process identity is not readable' }",
+    "  if ($processPath.Equals($payload.exe, [StringComparison]::OrdinalIgnoreCase) -and",
+    "      $started -ge [DateTime]::Parse($payload.since).ToUniversalTime()) {",
+    "    $items += [PSCustomObject]@{ pid = [int]$process.Id; name = [string]$process.ProcessName;",
+    "      path = $processPath; started = $started.ToString('o') }",
+    "  }",
+    "}",
     "ConvertTo-Json -InputObject ([object[]]$items) -Compress",
   ].join("\n");
-  const output = await runPowerShell(body, {
-    exe,
-    since: new Date(since).toISOString(),
-    event,
-    version,
-  });
+  const output = await runPowerShell(body, { exe, since: new Date(since).toISOString() });
   if (!output) return [];
   const parsed = JSON.parse(output);
   return Array.isArray(parsed) ? parsed : [parsed];
 }
 
-async function stopVerifiedLifecycleProcess(processInfo, exe, since, event, version) {
-  requireThat(Number.isInteger(processInfo.pid) && samePath(processInfo.path, exe) &&
-    processInfo.command.toLowerCase().includes(event.toLowerCase()) &&
-    processInfo.command.includes(version) && Date.parse(processInfo.created) >= since - 2000,
-  "refusing to touch an unverified Squirrel lifecycle process");
+async function stopVerifiedKreodaProcess(processInfo, exe, since) {
+  requireThat(Number.isInteger(processInfo.pid) && processInfo.name === "Kreoda" &&
+    samePath(processInfo.path, exe) && Date.parse(processInfo.started) >= since - 2000,
+  "refusing to touch an unverified Kreoda process");
   const body = [
-    "$proc = Get-CimInstance Win32_Process -Filter \"ProcessId=$($payload.pid)\" -ErrorAction SilentlyContinue",
-    "if (-not $proc -or -not $proc.ExecutablePath -or",
-    "    -not $proc.ExecutablePath.Equals($payload.exe, [StringComparison]::OrdinalIgnoreCase) -or",
-    "    -not $proc.CommandLine -or",
-    "    $proc.CommandLine.IndexOf($payload.event, [StringComparison]::OrdinalIgnoreCase) -lt 0 -or",
-    "    $proc.CommandLine.IndexOf($payload.version, [StringComparison]::OrdinalIgnoreCase) -lt 0) { throw 'Lifecycle PID identity changed' }",
-    "$created = ([DateTime]$proc.CreationDate).ToUniversalTime()",
-    "if ($created -lt [DateTime]::Parse($payload.since).ToUniversalTime()) { throw 'Lifecycle PID predates this setup' }",
+    "$process = Get-Process -Id ([int]$payload.pid) -ErrorAction SilentlyContinue",
+    "if (-not $process -or $process.ProcessName -cne 'Kreoda') { throw 'Kreoda PID is no longer the same process' }",
+    "try {",
+    "  $processPath = [IO.Path]::GetFullPath($process.Path)",
+    "  $started = $process.StartTime.ToUniversalTime()",
+    "} catch { throw 'Kreoda PID identity is not readable' }",
+    "if (-not $processPath.Equals($payload.exe, [StringComparison]::OrdinalIgnoreCase) -or",
+    "    $started -lt [DateTime]::Parse($payload.since).ToUniversalTime()) { throw 'Kreoda PID identity changed' }",
     "Stop-Process -Id ([int]$payload.pid) -Force -ErrorAction Stop",
-    "Write-Output 'VERIFIED_PID_STOPPED'",
+    "Write-Output 'VERIFIED_KREODA_PID_STOPPED'",
   ].join("\n");
   const output = await runPowerShell(body, {
     pid: processInfo.pid,
     exe,
     since: new Date(since).toISOString(),
-    event,
-    version,
   });
-  requireThat(output === "VERIFIED_PID_STOPPED", "verified lifecycle PID was not stopped");
+  requireThat(output === "VERIFIED_KREODA_PID_STOPPED", "verified Kreoda PID was not stopped");
 }
 
 async function settleLifecycleProcess(exe, setupStartedAt, event, version) {
   const end = Math.min(deadline, Date.now() + 12000);
   let matches = [];
   do {
-    matches = await findLifecycleProcesses(exe, setupStartedAt, event, version);
+    matches = await findRecentKreodaProcesses(exe, setupStartedAt);
     if (matches.length === 0) return;
     await delay(1000);
   } while (Date.now() < end);
   requireThat(matches.length === 1, "ambiguous surviving Squirrel lifecycle process");
-  await stopVerifiedLifecycleProcess(matches[0], exe, setupStartedAt, event, version);
-  console.log("[EVENT] stopped verified stale " + version + " lifecycle PID " + matches[0].pid);
+  await stopVerifiedKreodaProcess(matches[0], exe, setupStartedAt);
+  console.log("[EVENT] stopped verified stale " + version + " process PID " + matches[0].pid +
+    " after " + event);
 }
 
 async function waitProcess(child, timeoutMs) {
@@ -587,6 +623,7 @@ async function main() {
       OLD_VERSION,
       oldInstall.paths.asar,
       installUpdateDialogResponder,
+      (app) => { currentApp = app; },
     );
     currentApp = oldRuntime.app;
     console.log("[EVENT] packaged runtime " + oldRuntime.identity.version + " home-ready PID=" + oldRuntime.pid);
@@ -596,7 +633,10 @@ async function main() {
     console.log("[EVENT] approved exact signed " + NEW_VERSION + " download dialog");
 
     stage = "verify actual updater download before install approval";
-    const userData = await currentApp.evaluate(({ app }) => app.getPath("userData"));
+    const userData = await bounded(
+      currentApp.evaluate(({ app }) => app.getPath("userData")),
+      "read isolated user-data path",
+    );
     requireThat(samePath(userData, profile), "old app did not use the isolated user-data profile");
     const updateSetup = path.join(userData, "updates", "Kreoda-Setup.exe");
     const updateStat = await fsp.stat(updateSetup).catch(() => null);
@@ -614,7 +654,7 @@ async function main() {
     preserveScratch = true;
     await resumeVerifiedInstallDialog(currentApp);
     const upgradeStartedAt = Date.now();
-    await currentApp.close();
+    await closePackaged(currentApp);
     currentApp = null;
     console.log("[EVENT] 0.1.1 closed normally; built-in updater launched verified Setup");
 
@@ -627,7 +667,15 @@ async function main() {
     console.log("[EVENT] Squirrel 0.1.2 app.asar/RELEASES and Start Menu shortcut verified");
 
     stage = "launch installed 0.1.2 and verify Home";
-    const newRuntime = await launchPackaged(electron, newInstall.paths.exe, profile, NEW_VERSION, newInstall.paths.asar);
+    const newRuntime = await launchPackaged(
+      electron,
+      newInstall.paths.exe,
+      profile,
+      NEW_VERSION,
+      newInstall.paths.asar,
+      null,
+      (app) => { currentApp = app; },
+    );
     currentApp = newRuntime.app;
     console.log("[EVENT] packaged runtime " + newRuntime.identity.version + " home-ready PID=" + newRuntime.pid);
     const finalShortcut = await readStartMenuShortcut(target.installRoot, NEW_VERSION);
@@ -635,11 +683,19 @@ async function main() {
     requireThat(finalShortcut.modifiedAt >= upgradeStartedAt - 5000,
       "final Start Menu shortcut is not from this upgrade lifecycle");
     console.log("[EVENT] Start Menu shortcut reads valid for " + NEW_VERSION + ": " + path.basename(finalShortcut.target));
-    await currentApp.close();
+    await closePackaged(currentApp);
     currentApp = null;
     console.log("[PASS] real public-installer in-app upgrade completed on hosted Windows x64");
   } finally {
-    if (currentApp) await currentApp.close().catch(() => {});
+    if (currentApp) {
+      try {
+        await closePackaged(currentApp);
+        currentApp = null;
+      } catch {
+        preserveScratch = true;
+        console.log("[EVENT] close timed out; preserving isolated profile until hosted runner teardown");
+      }
+    }
     if (scratchReady && fs.existsSync(scratch) && preserveScratch) {
       console.log("[EVENT] preserving active installer temp until hosted runner teardown");
     } else if (scratchReady && fs.existsSync(scratch)) {
