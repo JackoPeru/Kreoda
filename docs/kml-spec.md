@@ -114,7 +114,7 @@ KML is **Z-up**: width is X, depth is Y, height is Z.
 | `surface_trim(tool=, keep=faces, uv=[u,v])` | CreateSurfaceTrim | keep a face region |
 | `surface_extend(edge=edges.outer, d=)` | CreateSurfaceExtend | extend one boundary edge |
 | `surface_thicken(t=)` | CreateSurfaceThicken | surface -> solid |
-| `thread(major=, pitch=, length=, internal=false, center=)` | CreateThread | native swept triangular helical B-Rep; sharp-V profile, not ISO-truncated |
+| `thread(major=, pitch=, length=, internal=false, center=)` | CreateThread | native swept triangular helical B-Rep; truncated-V profile, not ISO-truncated |
 | `offset(...)` | not exposed as a generic solid offset | use surface_offset/surface_thicken or shell |
 
 Optional `@label` binds the resulting feature so later statements and edit-only
@@ -233,7 +233,7 @@ operations, not static models:
   (major-diameter bore + stepped helical rib fused into the wall). Flanks are
   faceted per segment and are **not** an ISO/metric V-thread surface.
 - `thread(major=, pitch=, length=, internal=false, center=(x,y))` — native
-  swept triangular helical B-Rep (sharp 60° V-profile, no ISO truncation).
+  swept triangular helical B-Rep (truncated 60° V-profile, no ISO truncation).
   Applied to a minor-diameter cylinder or, with `internal=true`, to a block
   with a major-diameter bore.
 
@@ -258,7 +258,9 @@ available, and suggested corrections. Error codes include:
 - Hidden-line removal in SVG blueprints is raster-approximate and labelled.
 - Gear flanks and symmetry are approximations and are labelled as such by the
   runtime warnings.
-- `thread(...)` is a native swept triangular helical B-Rep with a sharp 60°
+- `thread(...)` is a native swept triangular helical B-Rep with a truncated 60°
   V-profile; ISO crest/root truncation and tolerance classes are not modeled.
   The generator helpers `threaded_rod`/`threaded_hole` are faster stepped
   square-thread approximations.
+
+

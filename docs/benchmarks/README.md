@@ -56,8 +56,8 @@ Windows 11 x64 · OCCT 8.0.1 · Node 26.12.1 · Release core.
 | Passed | **50** |
 | Pass rate | **100.0%** |
 | Holdout | **2/2** |
-| Total task time | 21.9 s |
-| Median task | 0.276 s |
+| Total task time | 19.5 s |
+| Median task | 0.245 s |
 
 All 50 passed in this run. The suite was iterated during development (initial
 7/50 exposed real KML/geometry bugs: units mapping, tool-body visibility,

@@ -119,3 +119,4 @@ is printed on the sheet.
 - The standalone MCP owns a headless document; live Desktop/Quest co-editing
   continues to use the existing authenticated session bridge.
 
+

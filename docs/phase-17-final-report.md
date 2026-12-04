@@ -136,7 +136,7 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
 4. **Live Desktop/Quest co-editing from standalone MCP**: not implemented; the
    existing authenticated Hermes/session bridge remains the live path.
 5. **Helical threads**: native `thread(...)` now performs a true swept
-   triangular helical B-Rep sweep (sharp 60° V-profile); `threaded_rod` and
+   triangular helical B-Rep sweep (truncated 60° V-profile); `threaded_rod` and
    `threaded_hole` remain faster square-thread approximations. Internal and
    external native swept threads are supported; ISO crest/root truncation and
    tolerance classes are not modeled, so the full ISO-thread requirement is not
@@ -160,6 +160,9 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
 **NO-GO** for the full mission acceptance, because live agent, Ubuntu, external
 clients/live collaboration and helical threads are unverified or unimplemented.
 The system is honest about those gaps: no synthetic results were produced.
+
+
+
 
 
 

@@ -50,18 +50,23 @@ TopoDS_Wire ProfileWire(const gp_Pnt& start, const gp_Vec& radial,
                         double apexRadius, double pitch, bool inward) {
   gp_Vec u = radial; u.Normalize();
   gp_Vec v = tangent.Crossed(u); v.Normalize();
-  // 60-degree sharp-V flank: base width = 2 * depth * tan(30°).
-  const double w = pitch * 1.064;
+  // Truncated 60-degree V: root and crest flats approximate ISO metric
+  // truncation (the exact tolerance classes are not modeled).
+  const double rootWidth = pitch * 0.75;
+  const double crestWidth = pitch * 0.15;
   const double overlap = 0.05;
-  // Base sits just inside the supporting wall; apex forms the thread crest.
-  gp_Pnt p0 = start.Translated(u.Multiplied(inward ? overlap : -overlap)).Translated(v.Multiplied(-w / 2));
-  gp_Pnt p1 = start.Translated(u.Multiplied(inward ? overlap : -overlap)).Translated(v.Multiplied(w / 2));
   const double depth = inward ? (baseRadius - apexRadius) : (apexRadius - baseRadius);
-  gp_Pnt p2 = start.Translated(u.Multiplied(inward ? -depth : depth));
+  gp_Pnt root = start.Translated(u.Multiplied(inward ? overlap : -overlap));
+  gp_Pnt apex = start.Translated(u.Multiplied(inward ? -depth : depth));
+  gp_Pnt p0 = root.Translated(v.Multiplied(-rootWidth / 2));
+  gp_Pnt p1 = root.Translated(v.Multiplied(rootWidth / 2));
+  gp_Pnt p2 = apex.Translated(v.Multiplied(crestWidth / 2));
+  gp_Pnt p3 = apex.Translated(v.Multiplied(-crestWidth / 2));
   BRepBuilderAPI_MakePolygon poly;
   poly.Add(p0);
   poly.Add(p1);
   poly.Add(p2);
+  poly.Add(p3);
   poly.Close();
   return poly.Wire();
 }

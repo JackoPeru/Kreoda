@@ -70,13 +70,14 @@ equivalence claimed.
 
 ## Honest limits
 
-Native `thread(...)` performs a swept triangular helical B-Rep (sharp V);
+Native `thread(...)` performs a swept triangular helical B-Rep (truncated V);
 `threaded_rod`/`threaded_hole` are faster square-thread helpers. ISO
 crest/root truncation and tolerance classes are not modeled. Native surface
 loft/sweep/offset/trim/extend/thicken are exposed in KML 1. Standalone MCP is a
 headless session, not the live Desktop/Quest session bridge. Blueprint HLR is
 raster-approximate. Overhang/bridge/stability are heuristics; mass with infill
 is not modelled.
+
 
 
 

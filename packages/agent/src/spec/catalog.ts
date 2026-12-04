@@ -168,3 +168,4 @@ export function specText(topic?: string): string {
   }
   return TOPICS[topic] ?? `unknown topic ${topic}; available: ${Object.keys(TOPICS).join(", ")}`;
 }
+
