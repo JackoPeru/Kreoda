@@ -2,7 +2,7 @@
 
 ## Layout
 
-- `packages/agent/src/bench/tasks.ts` — 50 original tasks, 10 categories,
+- `packages/agent/src/bench/tasks.ts` — 50 original tasks, 11 categories,
   4 difficulty labels, 2 holdout tasks (`X49`, `X50`) never used to tune the
   implementation.
 - `packages/agent/src/bench/run.ts` — kernel runner and live-agent harness.
