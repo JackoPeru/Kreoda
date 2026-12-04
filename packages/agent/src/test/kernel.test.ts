@@ -104,6 +104,22 @@ render(b, path="preview.png", views=["iso","front"], width=320, height=240)
   rmSync(dir, { recursive: true, force: true });
 });
 
+test("approximate square thread is real B-Rep geometry", async () => {
+  const { w, dir } = tempWorkspace();
+  try {
+    await w.open();
+    const r = await w.evaluate("kml 1\nunits(mm)\nr = threaded_rod(d=10, pitch=1.5, length=3, segments=8)\nassert valid(r)\nassert near(width(r), 10mm, 0.05)\nassert height(r) == 3mm\n", { strict: true, save: true });
+    assert.equal(r.ok, true, JSON.stringify(r.error));
+    const v = await w.validate();
+    assert.equal(v.geometryValid, true);
+    const m = await w.inspect("bbox") as { bboxMm: number[] };
+    assert.ok(Math.abs((m.bboxMm[3]! - m.bboxMm[0]!) - 10) < 0.05);
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("CPU renderer supports section/xray/four-view and an SVG blueprint", async () => {
   const { w, dir } = tempWorkspace();
   try {

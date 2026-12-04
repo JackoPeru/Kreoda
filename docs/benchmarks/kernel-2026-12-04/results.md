@@ -1,61 +1,61 @@
 # Kreoda kernel benchmark
 
-Started: 2026-12-04T20:47:45.128Z
+Started: 2026-12-04T21:02:45.391Z
 Result: **50/50** (100.0%)
 Holdout: 2/2
 
 | Task | Category | Difficulty | Result | Time | Notes |
 |---|---|---|---|---|---|
-| P01-box Precision box | primitives | easy | PASS | 0.15 s |  |
-| P02-cylinder Cylinder | primitives | easy | PASS | 0.24 s |  |
-| P03-sphere Sphere | primitives | easy | PASS | 0.71 s |  |
+| P01-box Precision box | primitives | easy | PASS | 0.14 s |  |
+| P02-cylinder Cylinder | primitives | easy | PASS | 0.14 s |  |
+| P03-sphere Sphere | primitives | easy | PASS | 0.68 s |  |
 | P04-lprofile L-profile extrusion | primitives | medium | PASS | 0.19 s |  |
-| P05-hole Through hole | primitives | easy | PASS | 0.18 s |  |
-| P06-fourholes Four-hole pattern | primitives | medium | PASS | 0.24 s |  |
+| P05-hole Through hole | primitives | easy | PASS | 0.17 s |  |
+| P06-fourholes Four-hole pattern | primitives | medium | PASS | 0.25 s |  |
 | P07-fillet Vertical edge fillets | primitives | medium | PASS | 0.20 s |  |
-| P08-chamfer Vertical chamfers | primitives | medium | PASS | 0.17 s |  |
-| C09-enclosure Open enclosure | containers | medium | PASS | 0.21 s |  |
-| C10-tray Rounded tray | containers | medium | PASS | 0.27 s |  |
-| C11-cup Cylindrical cup | containers | medium | PASS | 0.17 s |  |
-| C12-bracket Wall bracket | household | medium | PASS | 0.32 s |  |
-| C13-soapdish Soap dish with drain | household | medium | PASS | 0.34 s |  |
-| C14-phonestand Phone stand | household | hard | PASS | 0.22 s |  |
-| C15-planter Planter with drain | household | hard | PASS | 0.24 s |  |
-| M16-bushing Bushing | mechanical | easy | PASS | 0.21 s |  |
-| M17-flange Bolt flange | mechanical | medium | PASS | 0.30 s |  |
-| M18-counterbore Counterbored hole | mechanical | medium | PASS | 0.21 s |  |
-| M19-spacer Spacer | mechanical | easy | PASS | 0.18 s |  |
-| M20-gear Parametric gear | mechanical | hard | PASS | 1.59 s |  |
-| M21-dovetail Dovetail block | mechanical | medium | PASS | 0.17 s |  |
-| M22-bearing Bearing seat | mechanical | hard | PASS | 0.19 s |  |
-| M23-snap Snap hook | mechanical | hard | PASS | 0.25 s |  |
-| M24-hinge Hinge leaf | mechanical | hard | PASS | 0.26 s |  |
-| M25-tapdrill M8 tap drill | mechanical | easy | PASS | 0.18 s |  |
-| M26-pillow Pillow block | mechanical | hard | PASS | 0.17 s |  |
-| M27-shaft Stepped shaft | mechanical | medium | PASS | 0.17 s |  |
-| M28-keyway Keyway shaft | mechanical | hard | PASS | 0.19 s |  |
-| A29-assembly Pin above plate | assemblies | medium | PASS | 0.20 s |  |
-| A30-mirror Mirrored part | assemblies | medium | PASS | 0.22 s |  |
-| A31-linear Linear body pattern | assemblies | medium | PASS | 0.19 s |  |
-| A32-circular Circular body pattern | assemblies | hard | PASS | 0.20 s |  |
-| A33-revolve Revolved ring | curves | hard | PASS | 0.14 s |  |
-| A34-symmetric Symmetric plate | curves | medium | PASS | 0.20 s |  |
-| A35-clearance 0.3 mm clearance | assemblies | medium | PASS | 0.20 s |  |
-| I36-hole-edit Incremental hole edit | incremental | medium | PASS | 0.33 s |  |
-| I37-wall-edit Incremental wall edit | incremental | medium | PASS | 0.29 s |  |
+| P08-chamfer Vertical chamfers | primitives | medium | PASS | 0.16 s |  |
+| C09-enclosure Open enclosure | containers | medium | PASS | 0.20 s |  |
+| C10-tray Rounded tray | containers | medium | PASS | 0.25 s |  |
+| C11-cup Cylindrical cup | containers | medium | PASS | 0.15 s |  |
+| C12-bracket Wall bracket | household | medium | PASS | 0.25 s |  |
+| C13-soapdish Soap dish with drain | household | medium | PASS | 0.33 s |  |
+| C14-phonestand Phone stand | household | hard | PASS | 0.21 s |  |
+| C15-planter Planter with drain | household | hard | PASS | 0.15 s |  |
+| M16-bushing Bushing | mechanical | easy | PASS | 0.15 s |  |
+| M17-flange Bolt flange | mechanical | medium | PASS | 0.33 s |  |
+| M18-counterbore Counterbored hole | mechanical | medium | PASS | 0.18 s |  |
+| M19-spacer Spacer | mechanical | easy | PASS | 0.15 s |  |
+| M20-gear Parametric gear | mechanical | hard | PASS | 1.47 s |  |
+| M21-dovetail Dovetail block | mechanical | medium | PASS | 0.16 s |  |
+| M22-bearing Bearing seat | mechanical | hard | PASS | 0.17 s |  |
+| M23-snap Snap hook | mechanical | hard | PASS | 0.23 s |  |
+| M24-hinge Hinge leaf | mechanical | hard | PASS | 0.23 s |  |
+| M25-thread Square-threaded rod | mechanical | hard | PASS | 8.92 s |  |
+| M26-pillow Pillow block | mechanical | hard | PASS | 0.16 s |  |
+| M27-shaft Stepped shaft | mechanical | medium | PASS | 0.15 s |  |
+| M28-keyway Keyway shaft | mechanical | hard | PASS | 0.17 s |  |
+| A29-assembly Pin above plate | assemblies | medium | PASS | 0.19 s |  |
+| A30-mirror Mirrored part | assemblies | medium | PASS | 0.30 s |  |
+| A31-linear Linear body pattern | assemblies | medium | PASS | 0.26 s |  |
+| A32-circular Circular body pattern | assemblies | hard | PASS | 0.23 s |  |
+| A33-revolve Revolved ring | curves | hard | PASS | 0.16 s |  |
+| A34-symmetric Symmetric plate | curves | medium | PASS | 0.18 s |  |
+| A35-clearance 0.3 mm clearance | assemblies | medium | PASS | 0.19 s |  |
+| I36-hole-edit Incremental hole edit | incremental | medium | PASS | 0.31 s |  |
+| I37-wall-edit Incremental wall edit | incremental | medium | PASS | 0.26 s |  |
 | I38-valid-edit Dimensional edit | incremental | easy | PASS | 0.17 s |  |
-| I39-hole-param Hole parameter correction | correction | medium | PASS | 0.22 s |  |
-| I40-drift Correct dimensional drift | correction | hard | PASS | 0.26 s |  |
+| I39-hole-param Hole parameter correction | correction | medium | PASS | 0.20 s |  |
+| I40-drift Correct dimensional drift | correction | hard | PASS | 0.23 s |  |
 | F41-printbracket Printable bracket | printing | hard | PASS | 0.26 s |  |
-| F42-overhang Overhang awareness | printing | medium | PASS | 0.38 s |  |
-| E43-stl STL export | interop | easy | PASS | 0.66 s |  |
-| E44-3mf 3MF export | interop | easy | PASS | 1.18 s |  |
-| E45-step Analytic STEP export | interop | medium | PASS | 0.33 s |  |
-| E46-glb GLB export | interop | medium | PASS | 0.17 s |  |
+| F42-overhang Overhang awareness | printing | medium | PASS | 0.25 s |  |
+| E43-stl STL export | interop | easy | PASS | 0.68 s |  |
+| E44-3mf 3MF export | interop | easy | PASS | 1.14 s |  |
+| E45-step Analytic STEP export | interop | medium | PASS | 0.32 s |  |
+| E46-glb GLB export | interop | medium | PASS | 0.18 s |  |
 | P47-grid Vented grid plate | printing | medium | PASS | 0.25 s |  |
-| P48-fancover Fan cover | printing | hard | PASS | 0.27 s |  |
-| X49-enclosure Complete enclosure | integration | hard | PASS | 0.50 s |  |
-| X50-gearbox Gear and housing | integration | hard | PASS | 1.15 s |  |
+| P48-fancover Fan cover | printing | hard | PASS | 0.28 s |  |
+| X49-enclosure Complete enclosure | integration | hard | PASS | 0.46 s |  |
+| X50-gearbox Gear and housing | integration | hard | PASS | 1.09 s |  |
 
 ## Category pass rates
 

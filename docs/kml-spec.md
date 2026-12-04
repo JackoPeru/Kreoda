@@ -200,10 +200,11 @@ operations, not static models:
 - `bearing_seat(od, id, width, plate=, thickness=)` — pocket + through bore.
 - `snap_hook(length, base=, height=, hook=, thickness=)` — box-built cantilever.
 - `hinge(length=, width=, plate=, barrel=, pin=)` — knuckle leaf + pin bore.
-
-Real helical threads are deliberately **not** fabricated by KML 1. The
-`threaded_hole`/`threaded_rod` names fail with `KML_THREAD_REQUIRES_KERNEL`;
-a native helical-thread feature is the correct future implementation.
+- `threaded_rod(diameter, pitch, length, minor=, segments=)` — external
+  **square-thread approximation** built from a minor-diameter B-Rep cylinder
+  fused with stepped helical ribs. The flanks are faceted per segment and are
+  **not** an ISO/metric V-thread surface. `threaded_hole` is not implemented and
+  fails with `KML_THREAD_INTERNAL_UNSUPPORTED`.
 
 ## Error model
 
@@ -214,7 +215,7 @@ available, and suggested corrections. Error codes include:
 `KML_PARSE`, `KML_LEX`, `KML_UNIT`, `KML_TYPE`, `KML_UNDEFINED`,
 `KML_SELECTOR_EMPTY`, `KML_SELECTOR_AMBIGUOUS`, `KML_ID_CONFLICT`,
 `KML_REBUILD_REQUIRED`, `KML_ASSERT_FAILED`, `KML_PATH`, `KML_LIMIT`,
-`KML_THREAD_REQUIRES_KERNEL`; core codes such as `FILLET_FAILED`,
+`KML_THREAD_INTERNAL_UNSUPPORTED`; core codes such as `FILLET_FAILED`,
 `SHELL_FAILED`, `HOLE_FAILED`, `BOOLEAN_FAILED` are passed through.
 
 ## Limits
@@ -226,3 +227,5 @@ available, and suggested corrections. Error codes include:
 - Hidden-line removal in SVG blueprints is raster-approximate and labelled.
 - Gear flanks and symmetry are approximations and are labelled as such by the
   runtime warnings.
+- External threads are square-thread approximations; internal threads and exact
+  ISO/metric V-threads are not implemented.

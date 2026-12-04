@@ -746,10 +746,65 @@ export class KmlRuntime {
       this.warnings.push("hinge: single knuckle leaf; pair with a mirrored leaf and a separate pin for a moving joint");
       return this.finishGenerated(symbol, pinHole, "Boolean", [body.tip, barrelId, placed, fused, pinHole]);
     }
-    if (name === "threaded_hole" || name === "threaded_rod") {
+    if (name === "threaded_rod") {
+      // Square-thread approximation built from B-Rep boxes fused around a
+      // minor-diameter cylinder. Declared approximation: flanks are stepped
+      // per segment, not an analytic involute/ISO thread surface.
+      const major = num(kw["diameter"] ?? kw["d"] ?? kw["major"] ?? kw["$0"], "thread major diameter", at);
+      const pitch = num(kw["pitch"] ?? kw["p"] ?? kw["$1"], "thread pitch", at);
+      const length = num(kw["length"] ?? kw["l"] ?? kw["$2"], "thread length", at);
+      const segmentsPerTurn = Math.max(6, Math.min(16, Math.trunc(num(kw["segments"] ?? 8, "thread segments", at))));
+      const minor = kw["minor"] !== undefined ? num(kw["minor"], "thread minor diameter", at) : Math.max(0.5, major - 1.08 * pitch);
+      if (!(major > minor && minor > 0 && pitch > 0 && length > 0)) throw new KmlRuntimeError("KML_THREAD", "thread needs major > minor > 0, pitch > 0, length > 0", at.line, at.column);
+      const turns = Math.min(12, Math.floor(length / pitch));
+      if (turns < 1) throw new KmlRuntimeError("KML_THREAD", "thread length must cover at least one pitch", at.line, at.column);
+      const body = await this.createBase(symbol, "Cylinder", { radiusMm: minor / 2, heightMm: length }, at);
+      const width = (major - minor) / 2 + 0.05;
+      // The stepped rib reaches the major radius at its radial face. Its
+      // tangential corners protrude slightly; that is part of the declared
+      // polyhedral approximation.
+      const chord = (2 * Math.PI * (minor / 2 + (major - minor) / 4) * 1.15) / segmentsPerTurn;
+      const radiusMid = major / 2 - width / 2;
+      const segmentCount = turns * segmentsPerTurn;
+      let tip = body.tip;
+      const features = [body.tip];
+      for (let i = 0; i < segmentCount; i++) {
+        const angle = (2 * Math.PI * i) / segmentsPerTurn;
+        const z = (pitch * i) / segmentsPerTurn;
+        if (z > length - pitch / 2) break;
+        const tooth = uniqueId(symbol, `tooth${i}`, this.usedIds);
+        await this.session.command(COMMAND.CreateBox, { featureId: tooth, widthMm: chord, heightMm: width, depthMm: pitch / 2 });
+        const placed = uniqueId(symbol, `toothAt${i}`, this.usedIds);
+        const phi = angle + Math.PI / 2;
+        const halfX = chord / 2;
+        const halfY = width / 2;
+        const rotatedHalfX = Math.cos(phi) * halfX - Math.sin(phi) * halfY;
+        const rotatedHalfY = Math.sin(phi) * halfX + Math.cos(phi) * halfY;
+        await this.session.command(COMMAND.CreateInstance, {
+          featureId: placed,
+          targetId: tooth,
+          // Native boxes start at their corner; subtract the rotated half
+          // extents so the rib is centred on the helix radius.
+          txMm: radiusMid * Math.cos(angle) - rotatedHalfX,
+          tyMm: radiusMid * Math.sin(angle) - rotatedHalfY,
+          tzMm: z,
+          // Local +X must be tangential at the helix point (radial at angle 0
+          // is +X, tangent is +Y): rotate by angle + 90°.
+          rzDeg: (phi * 180) / Math.PI,
+        });
+        const fused = uniqueId(symbol, `thread${i}`, this.usedIds);
+        await this.session.command(COMMAND.CreateBoolean, { featureId: fused, op: "fuse", targetId: tip, toolId: placed });
+        await this.hideConsumed(placed);
+        tip = fused;
+        features.push(fused);
+      }
+      this.warnings.push("threaded_rod: square-thread approximation built from B-Rep boxes; flanks are stepped, not an ISO thread surface");
+      return this.finishGenerated(symbol, tip, "Boolean", features);
+    }
+    if (name === "threaded_hole") {
       throw new KmlRuntimeError(
-        "KML_THREAD_REQUIRES_KERNEL",
-        "true helical threads require the native thread feature; use hole() and a thread note until that command is available",
+        "KML_THREAD_INTERNAL_UNSUPPORTED",
+        "internal helical threads are not implemented; use a tap-drill hole() plus a thread note, or threaded_rod for an approximate external square thread",
         at.line, at.column,
       );
     }

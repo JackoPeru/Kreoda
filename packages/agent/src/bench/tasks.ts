@@ -166,10 +166,10 @@ export const BENCH_TASKS: BenchTask[] = [
     checks: [{ kind: "bodies", value: 1 }, { kind: "valid", value: 1 }],
   },
   {
-    id: "M25-tapdrill", title: "M8 tap drill", category: "mechanical", difficulty: "easy",
-    prompt: "A 30 × 30 × 12 block with a 6.8 mm tap-drill hole for an M8 thread.",
-    source: `kml 1\nunits(mm)\nb = ${box(30, 30, 12)} |> hole(d=6.8, at=(0,0))\nassert valid(b)\nassert diameter(holes(d=6.8)) == 6.8mm`,
-    checks: [{ kind: "holeDiameter", value: 6.8, tol: 0.01 }],
+    id: "M25-thread", title: "Square-threaded rod", category: "mechanical", difficulty: "hard",
+    prompt: "A 10 mm rod, 9 mm long, with an approximate square thread at 1.5 mm pitch.",
+    source: `kml 1\nunits(mm)\nr = threaded_rod(d=10, pitch=1.5, length=9, segments=8)\nassert valid(r)\nassert near(width(r), 10mm, 0.02)\nassert height(r) == 9mm`,
+    checks: [{ kind: "bbox", value: [10, 10, 9], tol: 0.05 }, { kind: "valid", value: 1 }],
   },
   {
     id: "M26-pillow", title: "Pillow block", category: "mechanical", difficulty: "hard",

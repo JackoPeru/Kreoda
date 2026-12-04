@@ -17,7 +17,7 @@ verified capabilities, not marketing numbers.
 | Booleans | OCCT, exact B-Rep | BVH mesh CSG, watertight manifold |
 | Fillet/chamfer/shell | native B-Rep features | mesh bevel/shell |
 | Revolve/loft/sweep | native surface/solid features (not all exposed in KML 1) | pipe/loft/sweep in Forma-Pipe |
-| Helical thread | **not implemented** (explicit `KML_THREAD_REQUIRES_KERNEL`) | advertised `thread` |
+| Helical thread | external square-thread approximation from B-Rep ribs; internal threads not implemented | advertised `thread` (vendor claim) |
 | Assemblies | native mates/concentric/distance/angle | spatial constraints (`on`, `align`), clearance |
 | Persistent topology | OCAF/TNaming + semantic role fallback | mesh semantic selectors |
 | Import/export | ICAD, STEP, STL, 3MF, OBJ, glTF/GLB | GLB/OBJ/STL import; GLB/STEP/3MF/STL/OBJ/SVG/PNG export |

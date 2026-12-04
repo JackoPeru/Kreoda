@@ -35,5 +35,6 @@ node bin/kreoda.mjs render /tmp/enclosure.icad --out /tmp/blueprint.svg --bluepr
 node bin/kreoda.mjs mcp --project /tmp/enclosure.icad --workdir /tmp
 ```
 
-Limits: helical threads are not implemented (explicit failure); gear flanks are
-a declared trapezoidal approximation; blueprint HLR is raster-approximate.
+Limits: external threads are a declared square-thread approximation; internal
+threads are not implemented; gear flanks are a declared trapezoidal
+approximation; blueprint HLR is raster-approximate.

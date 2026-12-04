@@ -37,7 +37,7 @@ Commit: `bc7cf46` (implementation); `adf2584` only adds `.gitignore` for local b
 
 ```
 node --test --test-concurrency=1 packages/agent/dist/test/
-tests 16 · pass 16 · fail 0
+tests 17 · pass 17 · fail 0
 ```
 
 Covers frame/mesh decoding, exact box volume, filleted/shelled enclosure,
@@ -133,8 +133,10 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
    Desktop, Codex and live Hermes were not installed/configured here.
 4. **Live Desktop/Quest co-editing from standalone MCP**: not implemented; the
    existing authenticated Hermes/session bridge remains the live path.
-5. **Helical threads**: not implemented. `threaded_hole`/`threaded_rod` fail with
-   `KML_THREAD_REQUIRES_KERNEL`. The mission's thread requirement is not met.
+5. **Helical threads**: external `threaded_rod` is a declared **square-thread
+   approximation** built from real B-Rep ribs; it is not an ISO/metric V-thread.
+   Internal `threaded_hole` is not implemented and fails explicitly. The full
+   thread requirement is not met.
 6. **KML surface operations**: native loft/sweep/offset/trim exist and pass
    native tests, but KML 1 exposes only the solid subset.
 7. **Forma head-to-head**: not run; no build/model credentials/budget parity.
@@ -150,5 +152,6 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
 **NO-GO** for the full mission acceptance, because live agent, Ubuntu, external
 clients/live collaboration and helical threads are unverified or unimplemented.
 The system is honest about those gaps: no synthetic results were produced.
+
 
 

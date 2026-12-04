@@ -53,7 +53,7 @@ bearing_seat(od,id,width,plate=,thickness=): cylindrical pocket + through bore (
 dovetail(width,height,depth,neck=): block with trapezoidal cutter.
 snap_hook(length,base=,height=,hook=,thickness=): cantilever profile; no strain simulation.
 hinge(length=,width=,plate=,barrel=,pin=): knuckle leaf with pin bore; pair with a mirrored leaf.
-Real helical threads are not claimed by this build.`,
+threaded_rod(diameter,pitch,length,minor=,segments=) is an external square-thread approximation built from real B-Rep ribs; internal threaded_hole is not implemented.`,
   workflow: `AGENT WORKFLOW
 1 model: send one KML program with all operations, asserts, and optional render/export. Atomic.
 2 inspect: query only the scope you need (summary, faces, thickness, interference). Prefer semantic selectors.
@@ -61,7 +61,7 @@ Real helical threads are not claimed by this build.`,
 4 Re-run mandatory assertions; only a committed revision is success.
 5 export with verification; render only when a human or multimodal model needs it.`,
   limits: `HONEST LIMITS
-- Helical thread geometry and gear involute flanks are not native features; gear flanks are a declared trapezoidal approximation, threads are not modelled.
+- External threads are a declared square-thread approximation; internal threads and exact ISO V-threads are not implemented. Gear flanks are a declared trapezoidal approximation.
 - Hidden-line removal in blueprints is raster-approximate.
 - Overhang/bridge/stability checks are heuristics; the slicer remains authoritative.
 - Standalone MCP owns one headless document; live Desktop/Quest co-editing uses the existing authenticated session bridge, not this process.
