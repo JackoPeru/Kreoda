@@ -1,6 +1,6 @@
 # Phase 17 — final technical report
 
-Date: 2026-12-04 · Windows 11 x64 · OCCT 8.0.1 · Node 26.12.1 · .NET 10.0.404
+Date: 2026-12-05 - Windows 11 x64 - OCCT 8.0.1 - Node 26.12.1 - .NET 10.0.404
 Verification commit: `399050c`; earlier implementation commits include
 `bc7cf46`, `365760c`, `dd79312`, `158c766`, `d32d28d`.
 
@@ -52,10 +52,10 @@ loop against a local mock endpoint.
 
 ```
 ctest --test-dir native/kreoda-core/build-tests -C Release -j 4
-100% tests passed out of 452 · 32.63 s
+100% tests passed out of 458 · 32.91 s
 ```
 
-Includes 2 new `FeatureVisibility` tests and the prior 450 OCCT suites.
+Includes 2 FeatureVisibility tests, 6 Thread tests and the prior 450 OCCT suites.
 
 ### Existing managed clients
 

@@ -1,8 +1,7 @@
 # Phase 17 — acceptance gates (GO / NO-GO)
 
-Date: 2026-12-04. Host: Windows 11 x64, OCCT 8.0.1, Node 26.12.1, .NET 10.0.404.
-Implementation commits: `bc7cf46` + `365760c` + `dd79312` (`adf2584` only
-ignores local benchmark output).
+Date: 2026-12-05. Host: Windows 11 x64, OCCT 8.0.1, Node 26.12.1, .NET 10.0.404.
+Implementation commits: 399050c, 545be3c, 41c1354.
 A claim is listed as PASS only with a command/run in this session.
 
 ## Verified software gates
@@ -48,8 +47,8 @@ A claim is listed as PASS only with a command/run in this session.
 - **GO** for the implemented headless AI layer: KML, transacted B-Rep modelling,
   semantic inspection, deterministic validation, CPU rendering, independent
   export verification, print checks, MCP, CLI and a 50-task kernel benchmark.
-- **NO-GO for full mission acceptance**: gates 18–22 (live agent, Ubuntu,
-  external clients, live collaboration, threads) are not satisfied. They are
+- **NO-GO for full mission acceptance**: gates 18-21 and 24-25 (live agent, Ubuntu, external clients, live
+  collaboration, physical hardware, Forma head-to-head) are not satisfied. They are
   documented rather than fabricated.
 
 The overall verdict is therefore **NO-GO** under the mission's own rule that any
