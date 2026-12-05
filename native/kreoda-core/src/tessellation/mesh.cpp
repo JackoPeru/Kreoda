@@ -6,6 +6,7 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <utility>
 
 #include "model/shapes.h"
 #include "tessellation/box_tessellator.h"
@@ -119,8 +120,12 @@ void appendFaceTriangles(CoreMesh& mesh, const TopoDS_Face& face,
     int a, b, c;
     tri->Triangle(i).Get(a, b, c);
     const uint32_t ia = base + static_cast<uint32_t>(a - 1);
-    const uint32_t ib = base + static_cast<uint32_t>(b - 1);
-    const uint32_t ic = base + static_cast<uint32_t>(c - 1);
+    uint32_t ib = base + static_cast<uint32_t>(b - 1);
+    uint32_t ic = base + static_cast<uint32_t>(c - 1);
+    // OCCT stores triangulation winding in face space. Both a reversed face
+    // orientation and an indirect location invert it in world coordinates.
+    if ((face.Orientation() == TopAbs_REVERSED) != trsf.IsNegative())
+      std::swap(ib, ic);
     mesh.indices.insert(mesh.indices.end(), {ia, ib, ic});
   }
   FaceRangeDto range;

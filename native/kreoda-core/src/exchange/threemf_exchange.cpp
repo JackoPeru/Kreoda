@@ -6,6 +6,14 @@
 #include "tessellation/mesh.h"
 #include "exchange/sew.h"
 
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <map>
+#include <utility>
+#include <vector>
+
 #if defined(KREODA_WITH_LIB3MF) && KREODA_WITH_OCCT
 // NOTE: OCCT includes must stay OUTSIDE namespace kreoda.
 #include <Bindings/Cpp/lib3mf_implicit.hpp>
@@ -38,6 +46,119 @@ double UnitToMm(Lib3MF::eModelUnit unit, bool* ok) {
   return 1.0;
 }
 
+struct ExportMesh {
+  std::vector<std::array<float, 3>> vertices;
+  std::vector<std::array<uint32_t, 3>> triangles;
+};
+
+bool WeldAndValidate(const CoreMesh& mesh, const std::string& featureId,
+                     ExportMesh* out, std::string* error) {
+  const auto fail = [&](const std::string& reason) {
+    if (error) *error = "cannot export " + featureId + " to 3MF: " + reason;
+    return false;
+  };
+  if (!out || mesh.positions.empty() || mesh.positions.size() % 3 != 0 ||
+      mesh.indices.empty() || mesh.indices.size() % 3 != 0) {
+    return fail("tessellation has incomplete vertex or triangle data");
+  }
+  const size_t sourceVertexCount = mesh.positions.size() / 3;
+  if (sourceVertexCount > std::numeric_limits<uint32_t>::max())
+    return fail("mesh exceeds the 3MF vertex index limit");
+
+  ExportMesh candidate;
+  std::vector<uint32_t> remap(sourceVertexCount);
+  std::map<std::array<float, 3>, uint32_t> welded;
+  for (size_t i = 0; i < sourceVertexCount; ++i) {
+    const std::array<float, 3> point = {mesh.positions[i * 3],
+                                        mesh.positions[i * 3 + 1],
+                                        mesh.positions[i * 3 + 2]};
+    if (!std::isfinite(point[0]) || !std::isfinite(point[1]) ||
+        !std::isfinite(point[2])) {
+      return fail("mesh contains a non-finite vertex");
+    }
+    const auto found = welded.find(point);
+    if (found != welded.end()) {
+      remap[i] = found->second;
+      continue;
+    }
+    if (candidate.vertices.size() >= std::numeric_limits<uint32_t>::max())
+      return fail("mesh exceeds the 3MF vertex index limit");
+    const uint32_t index = static_cast<uint32_t>(candidate.vertices.size());
+    welded.emplace(point, index);
+    candidate.vertices.push_back(point);
+    remap[i] = index;
+  }
+
+  struct EdgeUse { unsigned count = 0; int direction = 0; };
+  using Edge = std::pair<uint32_t, uint32_t>;
+  std::map<Edge, EdgeUse> edges;
+  candidate.triangles.reserve(mesh.indices.size() / 3);
+  const auto& origin = candidate.vertices.front();
+  double signedVolume = 0;
+  for (size_t i = 0; i < mesh.indices.size(); i += 3) {
+    const uint32_t source[3] = {mesh.indices[i], mesh.indices[i + 1],
+                                mesh.indices[i + 2]};
+    if (source[0] >= sourceVertexCount || source[1] >= sourceVertexCount ||
+        source[2] >= sourceVertexCount) {
+      return fail("triangle references a missing vertex");
+    }
+    const std::array<uint32_t, 3> tri = {remap[source[0]], remap[source[1]],
+                                         remap[source[2]]};
+    if (tri[0] == tri[1] || tri[1] == tri[2] || tri[2] == tri[0])
+      return fail("mesh contains a collapsed triangle");
+
+    const auto& a = candidate.vertices[tri[0]];
+    const auto& b = candidate.vertices[tri[1]];
+    const auto& c = candidate.vertices[tri[2]];
+    const double ux = double(b[0]) - a[0];
+    const double uy = double(b[1]) - a[1];
+    const double uz = double(b[2]) - a[2];
+    const double vx = double(c[0]) - a[0];
+    const double vy = double(c[1]) - a[1];
+    const double vz = double(c[2]) - a[2];
+    const double cx = uy * vz - uz * vy;
+    const double cy = uz * vx - ux * vz;
+    const double cz = ux * vy - uy * vx;
+    if (!std::isfinite(cx) || !std::isfinite(cy) || !std::isfinite(cz) ||
+        (cx == 0 && cy == 0 && cz == 0)) {
+      return fail("mesh contains a zero-area triangle");
+    }
+
+    for (size_t edge = 0; edge < 3; ++edge) {
+      const uint32_t from = tri[edge];
+      const uint32_t to = tri[(edge + 1) % 3];
+      const Edge key = from < to ? Edge{from, to} : Edge{to, from};
+      auto& use = edges[key];
+      ++use.count;
+      use.direction += from < to ? 1 : -1;
+    }
+    const double ax = double(a[0]) - origin[0];
+    const double ay = double(a[1]) - origin[1];
+    const double az = double(a[2]) - origin[2];
+    const double bx = double(b[0]) - origin[0];
+    const double by = double(b[1]) - origin[1];
+    const double bz = double(b[2]) - origin[2];
+    const double cx0 = double(c[0]) - origin[0];
+    const double cy0 = double(c[1]) - origin[1];
+    const double cz0 = double(c[2]) - origin[2];
+    signedVolume += (ax * (by * cz0 - bz * cy0) +
+                     ay * (bz * cx0 - bx * cz0) +
+                     az * (bx * cy0 - by * cx0)) / 6.0;
+    candidate.triangles.push_back(tri);
+  }
+  for (const auto& edge : edges) {
+    if (edge.second.count != 2)
+      return fail("mesh is not closed and two-manifold");
+    if (edge.second.direction != 0)
+      return fail("adjacent triangles use an edge in the same direction");
+  }
+  if (!std::isfinite(signedVolume) || signedVolume <= 0)
+    return fail("mesh winding does not enclose positive volume");
+
+  *out = std::move(candidate);
+  return true;
+}
+
 // 3MF/STL carry triangles, not topology: sewing lives in sew.{h,cpp} so all
 // faceted imports share one watertight-shell path with identical honesty.
 #endif
@@ -66,20 +187,22 @@ bool ExportThreeMF(const std::string& path, std::string* error) {
         skipped.push_back(rec.featureId);
         continue;
       }
+      ExportMesh exportMesh;
+      if (!WeldAndValidate(mesh, rec.featureId, &exportMesh, error)) return false;
       Lib3MF::PMeshObject obj = model->AddMeshObject();
       obj->SetName(rec.featureId + " " + rec.type);
-      for (size_t v = 0; v < mesh.positions.size() / 3; ++v) {
+      for (const auto& vertex : exportMesh.vertices) {
         Lib3MF::sPosition p;
-        p.m_Coordinates[0] = mesh.positions[v * 3];
-        p.m_Coordinates[1] = mesh.positions[v * 3 + 1];
-        p.m_Coordinates[2] = mesh.positions[v * 3 + 2];
+        p.m_Coordinates[0] = vertex[0];
+        p.m_Coordinates[1] = vertex[1];
+        p.m_Coordinates[2] = vertex[2];
         obj->AddVertex(p);
       }
-      for (size_t t = 0; t < mesh.indices.size() / 3; ++t) {
+      for (const auto& indices : exportMesh.triangles) {
         Lib3MF::sTriangle tri;
-        tri.m_Indices[0] = mesh.indices[t * 3];
-        tri.m_Indices[1] = mesh.indices[t * 3 + 1];
-        tri.m_Indices[2] = mesh.indices[t * 3 + 2];
+        tri.m_Indices[0] = indices[0];
+        tri.m_Indices[1] = indices[1];
+        tri.m_Indices[2] = indices[2];
         obj->AddTriangle(tri);
       }
       model->AddBuildItem(obj.get(), wrapper.GetIdentityTransform());
