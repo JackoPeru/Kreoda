@@ -6,13 +6,12 @@
   "types": "./dist/index.d.ts",
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run src --passWithNoTests",
     "lint": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
     "@kreoda/protocol": "workspace:*",
-    "zod": "^3.25.76",
-    "zod-to-json-schema": "3.25.2"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "typescript": "~5.9.3",

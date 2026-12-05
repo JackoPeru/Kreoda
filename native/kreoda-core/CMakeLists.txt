@@ -16,32 +16,36 @@ if(MSVC AND WIN32)
   file(REAL_PATH "${MSVC_REDIST_DIR}" _kreoda_msvc_redist_root)
   set(_kreoda_required_msvc_dlls
     msvcp140.dll
+    msvcp140_2.dll
     vcruntime140.dll
     vcruntime140_1.dll
   )
   foreach(_required_name IN LISTS _kreoda_required_msvc_dlls)
     set(_required_path "")
-    foreach(_runtime_path IN LISTS CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
-      get_filename_component(_runtime_name "${_runtime_path}" NAME)
-      if("${_runtime_name}" STREQUAL "${_required_name}")
-        if(NOT EXISTS "${_runtime_path}")
-          message(FATAL_ERROR "MSVC redist DLL does not exist: ${_runtime_path}")
+    if(_required_name STREQUAL "msvcp140_2.dll")
+      # Pin the split STL DLL to the regular release CRT directory.
+      set(_required_path
+        "${_kreoda_msvc_redist_root}/${CMAKE_MSVC_ARCH}/Microsoft.${MSVC_REDIST_NAME}.CRT/${_required_name}")
+    else()
+      foreach(_runtime_path IN LISTS CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+        get_filename_component(_runtime_name "${_runtime_path}" NAME)
+        if("${_runtime_name}" STREQUAL "${_required_name}")
+          set(_required_path "${_runtime_path}")
+          break()
         endif()
-        file(REAL_PATH "${_runtime_path}" _runtime_real_path)
-        cmake_path(IS_PREFIX _kreoda_msvc_redist_root "${_runtime_real_path}" NORMALIZE _is_visual_studio_redist)
-        if(NOT _is_visual_studio_redist)
-          message(FATAL_ERROR
-            "Refusing to stage ${_required_name} outside Visual Studio Redist: ${_runtime_real_path}")
-        endif()
-        set(_required_path "${_runtime_real_path}")
-        break()
-      endif()
-    endforeach()
-    if(NOT _required_path)
-      message(FATAL_ERROR
-        "InstallRequiredSystemLibraries did not find release ${_required_name} in Visual Studio Redist")
+      endforeach()
     endif()
-    list(APPEND KREODA_MSVCRT_RELEASE_DLLS "${_required_path}")
+    if(NOT _required_path OR NOT EXISTS "${_required_path}")
+      message(FATAL_ERROR
+        "Visual Studio Redist is missing release ${_required_name}")
+    endif()
+    file(REAL_PATH "${_required_path}" _runtime_real_path)
+    cmake_path(IS_PREFIX _kreoda_msvc_redist_root "${_runtime_real_path}" NORMALIZE _is_visual_studio_redist)
+    if(NOT _is_visual_studio_redist)
+      message(FATAL_ERROR
+        "Refusing to stage ${_required_name} outside Visual Studio Redist: ${_runtime_real_path}")
+    endif()
+    list(APPEND KREODA_MSVCRT_RELEASE_DLLS "${_runtime_real_path}")
   endforeach()
 endif()
 
@@ -126,18 +130,30 @@ set(CORE_SOURCES
   src/model/body.cpp
   src/model/shapes.cpp
   src/model/commit.cpp
+  src/model/geometry_availability.cpp
   src/features/primitives/primitives.cpp
+  src/features/direct/face_history.cpp
   src/features/rebuild.cpp
+  src/features/datum/datum_commands.cpp
+  src/features/datum/datum_json.cpp
+  src/features/datum/datum_store.cpp
   src/features/sketch/sketch_store.cpp
   src/features/sketch/sketch_face.cpp
   src/features/sketch/sketch_json.cpp
   src/features/sketch/sketch_commands.cpp
+  src/features/sketch/sketch_projection.cpp
+  src/features/sketch/projected_geometry.cpp
   src/features/extrusion/extrude.cpp
   src/features/revolve/revolve.cpp
   src/features/booleans/boolean.cpp
   src/features/hole/hole.cpp
+  src/features/assembly/assembly_geometry.cpp
   src/features/instance/instance.cpp
+  src/features/mirror/mirror.cpp
+  src/features/pattern/body_pattern.cpp
+  src/features/pattern/circular_body_pattern.cpp
   src/features/fillet/fillet.cpp
+  src/features/shell/shell.cpp
   src/topology/face_roles.cpp
   src/tessellation/box_tessellator.cpp
   src/tessellation/mesh.cpp
@@ -226,8 +242,8 @@ if(OpenCASCADE_FOUND)
   target_compile_definitions(kreoda-core PRIVATE KREODA_WITH_OCCT=1)
   target_link_libraries(kreoda-core PRIVATE
     TKernel TKMath TKCDF TKLCAF TKCAF TKBin TKBinL TKBinXCAF TKXCAF
-    TKBRep TKTopAlgo TKGeomAlgo TKGeomBase TKG3d TKG2d TKPrim TKBO
-    TKMesh TKShHealing TKXSBase TKFillet TKDE TKDESTEP TKDESTL TKDEOBJ
+    TKBRep TKTopAlgo TKGeomAlgo TKGeomBase TKG3d TKG2d TKPrim TKBO TKOffset
+    TKMesh TKShHealing TKXSBase TKFillet TKHLR TKDE TKDESTEP TKDESTL TKDEOBJ
   )
 else()
   target_compile_definitions(kreoda-core PRIVATE KREODA_WITH_OCCT=0)

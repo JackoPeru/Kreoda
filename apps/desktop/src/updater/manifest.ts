@@ -24,6 +24,10 @@ function isVersion(s: unknown): s is string {
   );
 }
 
+export function isValidVersion(s: unknown): s is string {
+  return isVersion(s);
+}
+
 /** Parse + validate an unknown feed document. Throws honestly on garbage. */
 export function parseManifest(raw: unknown): UpdateManifest {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
@@ -47,9 +51,13 @@ export function parseManifest(raw: unknown): UpdateManifest {
   const loopback =
     parsed.hostname === "localhost" ||
     parsed.hostname === "127.0.0.1" ||
-    parsed.hostname === "::1";
+    parsed.hostname === "::1" ||
+    parsed.hostname === "[::1]";
   if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && loopback)) {
     throw new Error("update manifest url must be https (http only for loopback)");
+  }
+  if (parsed.username || parsed.password || parsed.hash) {
+    throw new Error("update manifest url cannot contain credentials or a fragment");
   }
   if (typeof sha256 !== "string" || !/^[0-9a-fA-F]{64}$/.test(sha256)) {
     throw new Error("update manifest needs a 64-hex sha256");

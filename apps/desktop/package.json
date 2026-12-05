@@ -1,6 +1,6 @@
 {
   "name": "@kreoda/desktop",
-  "version": "0.1.0",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "description": "Kreoda — hybrid native/web desktop CAD with an OpenCascade geometry engine.",
@@ -36,9 +36,9 @@
     "react-dom": "19.3.0",
     "three": "^0.186.0",
     "three-mesh-bvh": "^0.9.2",
-    "ws": "^8.21.3",
+    "ws": "^8.23.0",
     "xstate": "^5.24.0",
-    "zod": "^3.25.76",
+    "zod": "4.6.7",
     "zustand": "^5.0.8"
   },
   "devDependencies": {
@@ -57,6 +57,7 @@
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^6.1.1",
     "electron": "44.4.2",
+    "flatbuffers": "25.9.23",
     "jsdom": "^26.1.0",
     "playwright": "^1.55.0",
     "tailwindcss": "^4.1.13",

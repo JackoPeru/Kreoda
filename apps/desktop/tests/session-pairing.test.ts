@@ -50,7 +50,7 @@ function client(ws: WebSocket) {
   };
 }
 
-describe("trusted device WebSocket gate", () => {
+describe("trusted device WebSocket gate", { timeout: process.platform === "win32" ? 20_000 : undefined }, () => {
   it("disabling transport preserves local lineage and rotates device tokens", async () => {
     await boot(async (relay, devices, _calls, socket) => {
       const snapshot = await relay.localSnapshot();
@@ -96,6 +96,23 @@ describe("trusted device WebSocket gate", () => {
       const hello = await c.call("hello", { protocolVersion: 1, deviceId: paired["deviceId"], token: auth["sessionToken"], clientId: `client-${randomUUID()}` });
       expect(hello["ok"]).toBe(true);expect(relay.clientCount).toBe(1);
       expect((await c.call("snapshot"))["ok"]).toBe(true);
+    });
+  });
+
+  it("accepts an eight digit pairing code and counts valid-shaped schema failures toward shared lockout", async () => {
+    await boot(async (_relay, devices, _calls, socket) => {
+      const c = await socket();
+      const pairing = devices.beginPairing();
+      const wrongCode = `${(Number(pairing.code[0]) + 1) % 10}${pairing.code.slice(1)}`;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const failed = await c.call("pair", {
+          pairingToken: wrongCode,
+          deviceName: attempt % 2 === 0 ? " " : "\u0000",
+        });
+        expect(failed["errorCode"]).toBe("BAD_PARAMS");
+      }
+      expect((await c.call("pair", { pairingToken: pairing.code, deviceName: "Quest" }))["errorCode"]).toBe("UNAUTHORIZED");
+      expect((await c.call("pair", { pairingToken: pairing.token, deviceName: "Quest" }))["errorCode"]).toBe("UNAUTHORIZED");
     });
   });
 

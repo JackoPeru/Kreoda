@@ -106,6 +106,9 @@ jobs:
       - name: Build paired C# acceptance client
         run: dotnet build clients/session-dotnet/probes/Kreoda.DeviceProbe/Kreoda.DeviceProbe.csproj -c Release -p:Platform=AnyCPU --nologo
 
+      - name: Build C# session mesh acceptance client
+        run: dotnet build clients/session-dotnet/probes/Kreoda.SessionProbe/Kreoda.SessionProbe.csproj -c Release -p:Platform=AnyCPU --nologo
+
       - name: Build desktop shell
         id: desktop-build
         run: pnpm --filter @kreoda/desktop build
@@ -125,6 +128,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+
           $workspace = $env:GITHUB_WORKSPACE
           $releaseDir = Join-Path $workspace 'native/kreoda-core/build/Release'
           $setupRoot = Join-Path $workspace 'apps/desktop/out/make/squirrel.windows'
@@ -178,6 +182,29 @@ jobs:
               throw "Windows ZIP contains an empty core payload: $zipCorePath"
             }
             $resourcePrefix = $zipCorePath.Substring(0, $zipCorePath.Length - 'kreoda-core.exe'.Length)
+            if (-not $resourcePrefix.EndsWith('resources/', [System.StringComparison]::OrdinalIgnoreCase)) {
+              throw "Windows ZIP core is not under the validated resources directory: $zipCorePath"
+            }
+            $appRootPrefix = $resourcePrefix.Substring(0, $resourcePrefix.Length - 'resources/'.Length)
+            $zipNoticePath = $appRootPrefix + 'LICENSES.chromium.html'
+            $zipNoticeEntries = @(
+              $archive.Entries | Where-Object {
+                $_.FullName.Replace('\', '/').TrimStart('/').Equals($zipNoticePath, [System.StringComparison]::Ordinal)
+              }
+            )
+            if ($zipNoticeEntries.Count -ne 1) {
+              throw "Windows ZIP must contain exactly one Chromium notices file at the validated app root ($zipNoticePath); found $($zipNoticeEntries.Count)."
+            }
+            if ($zipNoticeEntries[0].Length -le 0) {
+              throw "Windows ZIP contains an empty Chromium notices file: $zipNoticePath"
+            }
+            $zipNoticeStream = $zipNoticeEntries[0].Open()
+            try {
+              $zipNoticeHash = (Get-FileHash -InputStream $zipNoticeStream -Algorithm SHA256).Hash
+            }
+            finally {
+              $zipNoticeStream.Dispose()
+            }
             foreach ($dll in $nativeDlls) {
               $zipDllPath = $resourcePrefix + $dll.Name
               if (-not $zipEntries.ContainsKey($zipDllPath) -or $zipEntries[$zipDllPath] -le 0) {
@@ -190,6 +217,9 @@ jobs:
           }
 
           $setup = $setupFiles[0]
+          $setupLength = $setup.Length
+          $setupSha256 = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash
+          $setupAuthenticodeStatus = (Get-AuthenticodeSignature -LiteralPath $setup.FullName).Status.ToString()
           $installer = Start-Process -FilePath $setup.FullName -WorkingDirectory $setup.DirectoryName -ArgumentList '--silent' -WindowStyle Hidden -PassThru
           if (-not $installer.WaitForExit(300000)) {
             Stop-Process -Id $installer.Id -Force -ErrorAction SilentlyContinue
@@ -249,22 +279,60 @@ jobs:
             throw "Squirrel did not install exactly one complete core and DLL payload under $installRoot within 5 minutes."
           }
 
+          $installedAppRoot = Split-Path $installedCore.DirectoryName -Parent
+          $installedNotice = Join-Path $installedAppRoot 'LICENSES.chromium.html'
+          if (-not (Test-Path -LiteralPath $installedNotice -PathType Leaf)) {
+            throw "Installed Squirrel app is missing Chromium notices: $installedNotice"
+          }
+          if ((Get-Item -LiteralPath $installedNotice).Length -le 0) {
+            throw "Installed Squirrel Chromium notices file is empty: $installedNotice"
+          }
+          $installedNoticeHash = (Get-FileHash -LiteralPath $installedNotice -Algorithm SHA256).Hash
+          if (-not $installedNoticeHash.Equals($zipNoticeHash, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "Installed Chromium notices SHA256 does not match Windows ZIP ($installedNoticeHash != $zipNoticeHash)."
+          }
+
           & $installedCore.FullName '--self-test'
           $selfTestExitCode = $LASTEXITCODE
           if ($selfTestExitCode -ne 0) {
             throw "Installed kreoda-core --self-test exited with code $selfTestExitCode."
           }
 
+          $setupSha256AfterTest = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash
+          if (-not $setupSha256.Equals($setupSha256AfterTest, [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "Squirrel Setup.exe SHA256 changed during install test ($setupSha256 != $setupSha256AfterTest)."
+          }
+          $manifestPath = Join-Path $workspace "artifacts/native-runtime-manifest.json"
           ./scripts/write-native-runtime-manifest.ps1 -ReleaseDirectory $releaseDir `
-            -OutputFile "$workspace/artifacts/native-runtime-manifest.json" `
+            -OutputFile $manifestPath `
             -SourceCommit $env:GITHUB_SHA -CompilerVersion $env:VCToolsVersion
+          if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
+            throw "Native runtime manifest was not produced: $manifestPath"
+          }
+
+          $installerVerificationPath = Join-Path $workspace "artifacts/windows-installer-verification.json"
+          $installerVerification = [ordered]@{
+            sourceGitHubSha = $env:GITHUB_SHA
+            setupFileName = $setup.Name
+            byteLength = $setupLength
+            sha256 = $setupSha256.ToLowerInvariant()
+            authenticodeStatus = $setupAuthenticodeStatus
+          }
+          [IO.File]::WriteAllText($installerVerificationPath,
+            ($installerVerification | ConvertTo-Json -Depth 2) + [Environment]::NewLine,
+            [Text.UTF8Encoding]::new($false))
+          if (-not (Test-Path -LiteralPath $installerVerificationPath -PathType Leaf)) {
+            throw "Windows installer verification was not produced: $installerVerificationPath"
+          }
 
       - name: Retain native runtime provenance
         if: always() && steps.installed-payload.conclusion == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: native-runtime-provenance
-          path: artifacts/native-runtime-manifest.json
+          path: |
+            artifacts/native-runtime-manifest.json
+            artifacts/windows-installer-verification.json
           if-no-files-found: error
 
       - name: Full regression (test:all)
