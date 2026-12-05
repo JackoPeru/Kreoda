@@ -1,0 +1,245 @@
+{
+  "reference": "FreeCAD 1.1.1",
+  "model": "qwen3.8-flash-next-iq3_s",
+  "task": "P01-box",
+  "attempts": 1,
+  "reports": {
+    "kreoda": {
+      "geometry": {
+        "valid": true,
+        "solids": 1,
+        "extentsMm": [
+          100.0,
+          50.0,
+          20.0
+        ],
+        "volumeMm3": 99999.99999999997,
+        "meetsFixture": true
+      },
+      "finalEmitted": false,
+      "tokens": 3280,
+      "toolCalls": 3,
+      "ms": 7628
+    },
+    "forma": {
+      "geometry": {
+        "valid": true,
+        "solids": 1,
+        "extentsMm": [
+          100.0,
+          50.0,
+          20.0
+        ],
+        "volumeMm3": 99999.99999999997,
+        "meetsFixture": true
+      },
+      "finalEmitted": true,
+      "tokens": 3085,
+      "toolCalls": 1,
+      "ms": 5116
+    }
+  },
+  "provenance": {
+    "kreoda": {
+      "source": "cf4bb4bd770a032b6730d3f7de68b4872ec3b497",
+      "coreSha256": "9ecbe480ab9ecaa44ba5ca86838fe89c339ee512bb565285fd94443244a84745"
+    },
+    "forma": {
+      "source": "5cecae80d791c63d0e9524996b51a3183d6f472c",
+      "mcpSha256": "a82444375561ff5cfb46bb48a22c09756ff83dc04fb494f41fe3dd6b5e65ba2f"
+    },
+    "driverHost": "Windows 11 x64",
+    "provider": "same OpenAI-compatible endpoint for both engines",
+    "sdk": "@modelcontextprotocol/sdk@1.32.2"
+  },
+  "wireSchema": {
+    "encoding": "o200k_base",
+    "source": "JSON.stringify(listTools.tools)",
+    "tokens": {
+      "kreoda": 417,
+      "forma": 1005
+    }
+  },
+  "traces": {
+    "kreoda": {
+      "engine": "kreoda",
+      "model": "qwen3.8-flash-next-iq3_s",
+      "common": {
+        "system": "You are a CAD modeler. Use the available tools to create the requested geometry as part body in millimetres. Use one modeling call where possible and keep the result editable as supported by this CAD system. Verify that the result satisfies the request. When done, reply FINAL. Do not write files. The harness will export the result separately.",
+        "prompt": "Create a 100 × 50 × 20 mm box. Exact dimensions, valid solid.",
+        "iterations": 3,
+        "maxTokensPerTurn": 1024,
+        "temperature": 0
+      },
+      "final": false,
+      "output": true,
+      "totalTokens": 3280,
+      "toolCalls": 3,
+      "elapsedMs": 7628,
+      "trace": [
+        {
+          "iteration": 1,
+          "content": null,
+          "usage": {
+            "prompt_tokens": 680,
+            "completion_tokens": 125,
+            "total_tokens": 805,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 98
+            }
+          },
+          "calls": [
+            {
+              "name": "spec",
+              "arguments": {
+                "topic": "box"
+              },
+              "isError": false,
+              "response": "{\"text\":\"unknown topic box; available: overview, kml, selectors, inspect, print, render, errors, components, workflow, limits\",\"tokenizer\":\"kreoda-proxy-v1 (UTF-8 bytes + identifier/punctuation split; not a BPE model tokenizer)\"}"
+            }
+          ]
+        },
+        {
+          "iteration": 2,
+          "content": null,
+          "usage": {
+            "prompt_tokens": 779,
+            "completion_tokens": 38,
+            "total_tokens": 817,
+            "prompt_tokens_details": {
+              "cached_tokens": 675
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 10
+            }
+          },
+          "calls": [
+            {
+              "name": "spec",
+              "arguments": {
+                "topic": "kml"
+              },
+              "isError": false,
+              "response": "{\"text\":\"KREODA MODELING LANGUAGE 1 (KML)\\nUnits are mm; numbers accept mm cm m in deg rad. Bare numbers use the document unit (default mm).\\nAssignment:  body = box(w,d,h) |> fillet(edges.vertical, r=2) |> shell(t=2, open=faces.top) |> holes(d=4, at=[(-40,-20),(40,20)])\\nPipeline operations create parametric B-Rep features in the authoritative OCCT core; each keeps history.\\nConstructors: box(width,depth,height) (Z-up), cylinder(r,h), sphere(r), polygon(points,plane=xy)\\nOperations: extrude(d), revolve(angle), union(shape), subtract(shape), intersect(shape), fillet(edges,r), chamfer(edges,d), shell(t,open=faces), hole(d,at=(x,y),face=faces.top,through=true,depth=), holes(...), mirror(axis.x|y|z), linear(count,spacing,axis), circular(count,angle,axis), translate(x,y,z), rotate(x,y,z)\\nSurface ops: profile |> surface_extrude(d=), surface_revolve(angle=), surface_loft(profile2,...), surface_sweep(path), surface_offset(d=), surface_sew(other,...), surface_trim(tool=,keep=faces.all,uv=[u,v]), surface_extend(edge=edges.top,d=), surface_thicken(t=)\\nThread: cylinder(minorDiameter/2,length) |> thread(major=10,pitch=1.5,length=6) - native swept helical B-Rep with ISO metric basic-profile geometry and ISO-derived flats and depths; threaded_rod/threaded_hole are square-thread approximations.\\nSketch placement: polygon(points,plane=xy,offset=20) and polyline(points,plane,offset=) create a datum-offset sketch; offset follows the plane normal (XY:+Z, XZ:-Y, YZ:+X).\\nSelectors: faces.top|bottom|side|planar|cylindrical(d=)|parallel_to(axis.z); edges.vertical|horizontal|outer|circular|top|bottom|parallel_to(axis.z); holes(d=)\\nAssertions (mandatory, roll back on failure): valid(s), volume(s), width/height/depth(s), bbox(s), thickness(s), diameter(sel), hole_count(s), distance(a,b), clearance(a,b), no_interference(a,b), symmetry(s,axis.x), near(a,b,tol), mass(s,density)\\nEdit one parameter without rebuilding: set body.width = 120   |   set h1.diameter = 5\\nLabels: ... |> hole(d=4) @h1\\nExports: export(body,\\\"part.step\\\") (icad step stl 3mf obj gltf glb)\\nRender: render(body,path=\\\"preview.png\\\",views=[\\\"iso\\\",\\\"front\\\",\\\"top\\\",\\\"right\\\"],width=1200,height=800)\\nFunctions: fn plate(w,d,t=3) { p = box(w,d,t) return p }\\nRepeats: for i in 0..3 { ... }\\nComments: # or //. Header: kml 1.\",\"tokenizer\":\"kreoda-proxy-v1 (UTF-8 bytes + identifier/punctuation split; not a BPE model tokenizer)\"}"
+            }
+          ]
+        },
+        {
+          "iteration": 3,
+          "content": null,
+          "usage": {
+            "prompt_tokens": 1525,
+            "completion_tokens": 133,
+            "total_tokens": 1658,
+            "prompt_tokens_details": {
+              "cached_tokens": 774
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 11
+            }
+          },
+          "calls": [
+            {
+              "name": "model",
+              "arguments": {
+                "script": "body = box(100, 50, 20)\n\nvalid(body)\nwidth(body) == 100\ndepth(body) == 50\nheight(body) == 20\nbbox(body) == {min: (0,0,0), max: (100,50,20)}\nvolume(body) == 100000\n",
+                "save": false
+              },
+              "isError": false,
+              "response": "{\"ok\":true,\"committed\":true,\"revision\":1,\"symbols\":{\"body\":{\"featureId\":\"body\",\"type\":\"Box\"}},\"asserts\":[],\"warnings\":[],\"exports\":[],\"renders\":[],\"diagnostics\":[]}"
+            }
+          ]
+        }
+      ]
+    },
+    "forma": {
+      "engine": "forma",
+      "model": "qwen3.8-flash-next-iq3_s",
+      "common": {
+        "system": "You are a CAD modeler. Use the available tools to create the requested geometry as part body in millimetres. Use one modeling call where possible and keep the result editable as supported by this CAD system. Verify that the result satisfies the request. When done, reply FINAL. Do not write files. The harness will export the result separately.",
+        "prompt": "Create a 100 × 50 × 20 mm box. Exact dimensions, valid solid.",
+        "iterations": 3,
+        "maxTokensPerTurn": 1024,
+        "temperature": 0
+      },
+      "final": true,
+      "output": true,
+      "totalTokens": 3085,
+      "toolCalls": 1,
+      "elapsedMs": 5116,
+      "trace": [
+        {
+          "iteration": 1,
+          "content": null,
+          "usage": {
+            "prompt_tokens": 1310,
+            "completion_tokens": 101,
+            "total_tokens": 1411,
+            "prompt_tokens_details": {
+              "cached_tokens": 0
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 19
+            }
+          },
+          "calls": [
+            {
+              "name": "eval",
+              "arguments": {
+                "code": "units(\"mm\")\nbody = box(100, 50, 20)\nmat(body, \"plastic\", color=(0.8,0.8,0.85))",
+                "strict": true
+              },
+              "isError": false,
+              "response": "[{\"type\":\"text\",\"text\":\"OK [0.27ms] parts=1 unit=mm\\n- body: V=8 F=6 WT=ok NM=0 B=0 g=0 vol=100000.000 bbox=[-50.00,-25.00,-10.00]..[50.00,25.00,10.00] size=[100.00,50.00,20.00]\\n  tags: back(1) bottom(1) front(1) left(1) right(1) top(1)\\ndiff: +body (vol=100000.000)\"}]"
+            }
+          ]
+        },
+        {
+          "iteration": 2,
+          "content": "FINAL\n\nThe box is created with exact dimensions: 100 × 50 × 20 mm (volume = 100,000 mm³), watertight and manifold (WT=ok, NM=0, B=0), centered at the origin.",
+          "usage": {
+            "prompt_tokens": 1575,
+            "completion_tokens": 99,
+            "total_tokens": 1674,
+            "prompt_tokens_details": {
+              "cached_tokens": 1305
+            },
+            "completion_tokens_details": {
+              "reasoning_tokens": 37
+            }
+          },
+          "calls": []
+        }
+      ]
+    }
+  },
+  "kernelCylinder": {
+    "reference": "FreeCAD 1.1.1",
+    "exactVolumeMm3": 12566.370614359173,
+    "results": {
+      "kreoda": {
+        "valid": true,
+        "volumeMm3": 12566.370614359173,
+        "relativeError": 0.0,
+        "analyticCylinderFaces": 1
+      },
+      "forma-32": {
+        "valid": true,
+        "volumeMm3": 12485.780609996085,
+        "relativeError": 0.0064131487790914455,
+        "analyticCylinderFaces": 0
+      },
+      "forma-128": {
+        "valid": true,
+        "volumeMm3": 12561.324627284255,
+        "relativeError": 0.00040154689287552516,
+        "analyticCylinderFaces": 0,
+        "requestedSegments": 256,
+        "observedSegments": 128
+      }
+    }
+  }
+}

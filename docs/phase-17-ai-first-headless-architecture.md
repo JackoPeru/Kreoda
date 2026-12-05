@@ -73,10 +73,13 @@ and does not change the canonical B-Rep model.
    `measureMinimumThickness`, `measureDistance`, `measureInterferences`, …).
 5. Any failed mandatory assertion throws; the native transaction is rolled back.
 6. On commit, the project `.icad` and `.kmlstate.json` (symbols, labels,
-   signatures, hidden tools) are written atomically.
-7. Export requests run after commit, each verified by independent parsing plus a
-   fresh core process re-import (units, bbox, volume, manifold, analytic
-   surfaces). Render requests use the derived tessellation on CPU.
+   signatures, hidden tools) are persisted as separate filesystem operations.
+   They do not share one atomic filesystem commit. Pair consistency and crash
+   recovery remain open integrity gates.
+7. Export requests run after commit. A standalone export error can be reported
+   after the model transaction has committed. Independent parsing and fresh
+   core re-import still verify successful exports. Render requests use the
+   derived tessellation on CPU.
 
 ## Token and tool strategy
 

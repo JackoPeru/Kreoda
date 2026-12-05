@@ -1,65 +1,119 @@
-# Kreoda vs Forma — capability matrix (2026-12-04)
+# Kreoda vs Forma — audited capability matrix (2026-12-05)
 
-Sources: Forma's public `README.md` at `wrong-nebula/forma` (vendor-published
-claims, accessed 2026-12-04) and Kreoda's own code/tests/benchmark in this
-repository. Forma is GPL-3.0-or-later; **no Forma source, parser, grammar or
-implementation is used or derived here**. This matrix compares architecture and
-verified capabilities, not marketing numbers.
+## Scope and source pin
 
-## Geometry and modelling
+Forma source was reviewed at commit
+5cecae80d791c63d0e9524996b51a3183d6f472c. The public v0.4.5 tag resolves to
+afa9ca56b33616542f741b6ebda256ad27cc92d1, so release-tag claims are not treated
+as source at the audit commit.
 
-| Capability | Kreoda (this work) | Forma (public claim) |
+Primary Forma sources: [PolyMesh](https://github.com/wrong-nebula/forma/blob/5cecae80d791c63d0e9524996b51a3183d6f472c/crates/forma-core/src/mesh.rs),
+[DSL and evaluator](https://github.com/wrong-nebula/forma/blob/5cecae80d791c63d0e9524996b51a3183d6f472c/crates/forma-lang/src/lib.rs),
+[CLI/MCP](https://github.com/wrong-nebula/forma/blob/5cecae80d791c63d0e9524996b51a3183d6f472c/crates/forma-mcp/src/main.rs),
+[STEP export](https://github.com/wrong-nebula/forma/blob/5cecae80d791c63d0e9524996b51a3183d6f472c/crates/forma-core/src/export.rs),
+[importers](https://github.com/wrong-nebula/forma/blob/5cecae80d791c63d0e9524996b51a3183d6f472c/crates/forma-core/src/import.rs),
+[forma-print](https://github.com/wrong-nebula/forma/tree/5cecae80d791c63d0e9524996b51a3183d6f472c/crates/forma-print),
+[benchmark README](https://github.com/wrong-nebula/forma/blob/5cecae80d791c63d0e9524996b51a3183d6f472c/bench/README.md),
+[mesh verifier](https://github.com/wrong-nebula/forma/blob/5cecae80d791c63d0e9524996b51a3183d6f472c/bench/verify.py),
+[benchmark gate](https://github.com/wrong-nebula/forma/blob/5cecae80d791c63d0e9524996b51a3183d6f472c/bench/gate_verify.py),
+[published extended report](https://github.com/wrong-nebula/forma/blob/5cecae80d791c63d0e9524996b51a3183d6f472c/docs/EXTENDED_BENCHMARK_REPORT.md).
+Forma manifests declare GPL-3.0-or-later. Kreoda remains an independent
+architecture. No Forma source, parser, grammar or implementation is copied or
+derived here.
+
+Evidence labels distinguish source inspection, repository-published results
+and measurements reproduced in this Windows audit.
+
+## Capability matrix
+
+| Area | Kreoda | Forma at pinned commit |
 |---|---|---|
-| Canonical representation | OCCT 8.0.1 B-Rep + OCAF/TNaming, feature DAG | pure-Rust polyhedral mesh kernel |
-| Analytic STEP | yes: planes, cylinders, cones, tori, B-splines preserved | no analytic cylinders/NURBS; faceted STEP per README |
-| Parametric history | yes: typed features, expressions, undo, save/reopen | mesh snapshots/transactions, not a CAD feature tree |
-| Sketch constraints | native PlaneGCS sketches and dimensions | not a constraint solver in the advertised pipeline |
-| Booleans | OCCT, exact B-Rep | BVH mesh CSG, watertight manifold |
-| Fillet/chamfer/shell | native B-Rep features | mesh bevel/shell |
-| Revolve/loft/sweep | native surface/solid features (not all exposed in KML 1) | pipe/loft/sweep in Forma-Pipe |
-| Helical thread | native swept helical B-Rep with ISO metric basic-profile geometry + external/internal square-thread helpers; ISO tolerance classes not modeled | advertised `thread` (vendor claim) |
-| Assemblies | native mates/concentric/distance/angle | spatial constraints (`on`, `align`), clearance |
-| Persistent topology | OCAF/TNaming + semantic role fallback | mesh semantic selectors |
-| Import/export | ICAD, STEP, STL, 3MF, OBJ, glTF/GLB | GLB/OBJ/STL import; GLB/STEP/3MF/STL/OBJ/SVG/PNG export |
-| Headless | yes: native sidecar + Node CLI/MCP, no Electron/GPU | yes: native/WASM single binary |
-| Binary/RAM footprint | OCCT runtime (tens of MB) | ~1.7 MB native, ~6–14 MB RSS (claim) |
-| Cold-start speed | kernel-bound; 50-task suite median ≈0.2 s/task on this host | ~15 ms 8-model CSG suite (claim) |
+| Canonical geometry | OCCT 8.0.1 B-Rep with OCAF/TNaming and feature DAG. | PolyMesh vertex/face representation with Forma-Pipe evaluation over mesh scenes. STEP export is also mesh based. |
+| Modeling and history | KML lowers to Kreoda typed commands. Native feature history and semantic IDs remain canonical. | Forma-Pipe and Forma-DSL evaluate mesh operations. MCP eval uses scene transaction snapshots. |
+| STEP | Independent FreeCAD reopen of E45 verified one solid and five analytic cylindrical faces for that fixture. This is fixture evidence, not a blanket claim for every shape. | STEP export is implemented. write_step_bytes emits faceted AP214 planar faces from PolyMesh, with no analytic cylindrical or NURBS surfaces. |
+| Other interchange | ICAD, STEP, STL, 3MF, OBJ and glTF/GLB paths exist. | GLB, OBJ and STL import. GLB, STEP, 3MF, STL, OBJ, SVG and PNG export are exposed. |
+| Language and CLI | Original KML 1 with lexer, parser, validation and typed lowering. Headless kreoda CLI. | forma-lang provides Forma-Pipe and Forma-DSL. The Rust CLI supports eval, inspect, render and draw. |
+| MCP | Five official tools: model, inspect, transaction, export and spec. | Four core tools: eval, inspect, tx and export. Advanced language topics load through inspect on demand. |
+| Schema token evidence | 417 o200k_base tokens measured from SDK 1.32.2 listTools JSON.stringify output. The older 976 kreoda-proxy-v1 count is a separate proxy metric. | Source comments differ: forma-mcp says about 1,000 o200k tokens while forma-lang and gate_verify.py set an under-800 target. The Forma gate was not executed in this audit, so no measured Forma count is assigned. |
+| 3D printing | Kreoda print checks and export paths are part of the headless package. | forma-print is an implemented opt-in addon. It has nine mesh DFM checks, orientation scoring, per-face heatmaps, profiles, 3MF export, CLI, optional stdio MCP tools and dedicated tests. Its DFM and orientation results are mesh-based diagnostics, not physical print guarantees. |
+| Rendering | CPU PNG/SVG paths are available in the headless layer. | CPU PNG/SVG rendering is present in the Forma sources. |
+| Desktop/Quest collaboration | Live clients use the existing authenticated session bridge. The standalone MCP document is not a live co-edit session. | The audited Forma MCP is a standalone mesh scene. No Kreoda-compatible shared session adapter was verified. |
+| License | Kreoda architecture and source remain independent. | Workspace and addon manifests identify GPL-3.0-or-later. |
 
-## Agent interface
+## Benchmark evidence
 
-| Capability | Kreoda | Forma |
-|---|---|---|
-| Declarative language | original KML 1 (this work), typed/validated, EBNF + GBNF | Forma-Pipe |
-| MCP tools | 5 (`model`, `inspect`, `transaction`, `export`, `spec`) | 4 (`eval`, `inspect`, `tx`, `export`) |
-| MCP schema size | **976 `kreoda-proxy-v1` tokens** (not a BPE tokenizer; explicit id) | 900 `o200k` tokens (claim) |
-| Progressive docs | `spec` index + on-demand topics | `spec` + docs |
-| Transaction scope | one KML program = one native undo group; begin/commit across calls | transactional snapshots |
-| Semantic selectors | OCAF persistent IDs, explicit empty/ambiguous errors | mesh semantic selectors |
-| Deterministic validation | B-Rep, thickness, interference, bbox/volume, mesh, export round-trip | mesh invariants + lint |
-| Incremental edits | `set feature.param`, native DAG regeneration, stable IDs | delta-first observe/edit |
-| GPU-free render | CPU PNG (single/four-view/section/wireframe/xray), SVG blueprint | pure-Rust PNG/SVG |
-| 3D print | profiles, overhang/bridge, walls, bed, stability estimate, visual map | `forma-print` is a contributed blueprint, not core README claim |
+Forma's repository publishes benchmark definitions, archived logs and reports.
+bench/README describes a 12-geometry verification gate. verify.py performs
+independent mesh checks. gate_verify.py runs Forma's own geometry, MCP, token,
+footprint and latency gates. The published extended report describes Forma
+versus Blender trials, not Forma versus Kreoda. These results are vendor
+published and were not reproduced or compared in this audit.
 
-## Benchmarks
+Kreoda's kernel task suite and the independent file checks below were reproduced
+on the stated Windows baseline. Their timings are not compared with Forma
+results because hardware, geometry, runtime, prompts and budgets were not
+matched. No performance winner is claimed.
 
-| Evidence | Kreoda result | Status |
-|---|---|---|
-| Kernel benchmark, 50 original tasks, 2 holdout | **50/50 pass**, holdout 2/2, Windows 11, OCCT 8.0.1 | measured, reproducible via `kreoda bench kernel` |
-| Independent expectations | analytic volumes/bboxes/feature counts declared in `tasks.ts`; exports parsed independently and re-imported in a fresh core process | measured |
-| Native regression | 457/457 CTest (including the new visibility regression) | measured |
-| Managed client regression | 479/479 (.NET SessionClient/ModelingAgent/HermesBridge/Benchmark) | measured |
-| Agent benchmark | **BLOCKED**: no LLM endpoint/credentials on this host | not run; no result claimed |
-| Ubuntu Server | **BLOCKED**: no WSL distro or Docker on this host | not run |
-| Forma head-to-head | **not run** (would require Forma build + same models/budgets) | not claimed |
+## Kreoda Windows evidence
 
-## Honest conclusion
+Baseline source is cf4bb4bd770a032b6730d3f7de68b4872ec3b497 with Desktop commit
+194a0c1826f7401fd1c16268c80c11a6b044f8cb integrated at checkout commit
+05d8c015d5a26e8537be38cf5d3cd2566d9883ac. The rebuilt OCCT core binary was
+hashed at 9ECBE480AB9ECAA44BA5CA86838FE89C339EE512BB565285FD94443244A84745.
+The build source worktree was at the exact cf4bb4b baseline.
 
-- Kreoda is stronger where exact analytic B-Rep, parametric history, persistent
-  topology, constraints, verified STEP and deterministic engineering checks
-  matter.
-- Forma is stronger where tiny binary/RAM footprint, very fast mesh CSG,
-  single-turn token efficiency, helical threads and mature mesh craftsmanship
-  lint matter.
-- Kreoda's agentic superiority is **not demonstrated**. It has a smaller/compact
-  interface and measured kernel reliability, but the live agent benchmark and
-  same-model comparison are open gates.
+- Native CTest: 458/458 passed. Evidence:
+  [CTest log](../../tmp/ai-first-audit-20261205/ctest-baseline.log).
+- Agent suite: 22/22 passed against the fresh core. Evidence:
+  [fresh-core log](../../tmp/ai-first-audit-20261205/agent-test-baseline-fresh-core.log).
+  The earlier explicit-file run against the older core was 21/22 because the
+  thread command returned UNKNOWN_COMMAND. The directory alias invocation
+  failed with MODULE_NOT_FOUND. Neither earlier run is presented as a passing
+  result.
+- Kernel suite: 50/50, holdout 2/2, started 2026-12-05. Evidence:
+  [results](../../tmp/ai-first-audit-20261205/kernel-baseline/results.md).
+- FreeCAD 1.1.1 reopened E45 STEP: one solid, 50 × 30 × 20 mm, five analytic
+  cylindrical faces, volume 28840.177028497506 mm³ versus analytic
+  28840.17702849743 mm³. E43 STL reopened as a closed solid, 40 × 30 × 20 mm,
+  volume 23607.359375 mm³ versus analytic 23607.300918301276 mm³.
+  [FreeCAD result](../../tmp/ai-first-audit-20261205/freecad-reference-check.json).
+- Official @modelcontextprotocol/sdk 1.32.2 called listTools, model and inspect
+  against real OCCT. Five tools were listed. Inspect returned volume
+  23607.300918301273 mm³ at revision 1.
+  [SDK result](../../tmp/ai-first-audit-20261205/mcp-sdk-baseline.json).
+- Token measurement used tiktoken 0.12.0, o200k_base, over compact
+  JSON.stringify(tools) from SDK listTools: 417 tokens and 1,680 bytes.
+  [measurement](../../tmp/ai-first-audit-20261205/mcp-tools-token-count.json).
+
+## Open gates and judgment
+
+The audit reproduced a mixed transaction failure: an implicit model call after
+an explicit begin returns TRANSACTION_BUSY. It also reproduced export errors
+reported after the model commit and found no single filesystem commit for the
+.icad file and its sidecar. These are open integrity gates.
+
+## Matched pilot
+
+Both engines ran on the same Windows host. FreeCAD independently verified the
+STEP geometry produced by Flash Next for the same P01 prompt, system message,
+temperature and three-iteration budget. Both produced a valid 100 × 50 × 20 mm
+solid. Forma emitted FINAL after one tool call and used 3,085 tokens. Kreoda
+ran three tool calls, used 3,280 tokens and exhausted the iteration budget
+before FINAL. This is one trial per engine.
+
+A separate cylinder kernel fixture shows analytic STEP volume on Kreoda.
+Forma's planar approximation had a 0.641% volume error at 32 segments and
+0.040% at the observed limit of 128 segments. The initial MCP tool arrays
+measured 417 tokens for Kreoda and 1,005 for Forma with the same o200k_base
+serialization. This measures schema size independently from model token use.
+[Paired traces and independent measurements](benchmarks/paired-pilot-2026-12-05.json)
+
+Full-suite matched agent results, a passing Ubuntu run, Codex/Claude/Hermes
+application acceptance, authenticated co-edit and physical headset acceptance
+remain open. The first Ubuntu run reached vcpkg and failed on gperf's missing
+autotools. The follow-up installs its required system packages.
+[Ubuntu failure evidence](https://github.com/JackoPeru/Kreoda/actions/runs/47524378697)
+
+Overall mission status: NO-GO. Local kernel, exchange and SDK measurements are
+reproducible, but transaction integrity, Linux CI, matched geometry and agent
+benchmarks, session relay and physical compatibility remain open.

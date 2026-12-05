@@ -98,6 +98,7 @@ Phase 13  Quest Spatial Interaction & MR UX
 Phase 14  Autonomous Modeling Agent
 Phase 15  Advanced CAD
 Phase 16  Intent / Generative Modeling
+Phase 17  AI-first Headless CAD acceptance lane              [NO-GO]
 ```
 
 There is deliberately **no Manufacturing/CAM phase** in this roadmap.
@@ -2357,6 +2358,13 @@ Phase 15 â€” Advanced CAD
 Phase 16 â€” Intent / Generative Modeling
 ```
 
+Phase 17 adds acceptance gates to the shared CAD core after the existing
+milestones. Desktop and Quest remain product clients in their current
+milestones and remain in the acceptance scope. Gate E routes live headless
+client operations through the existing authenticated session service with one
+authoritative session. The Desktop release 0.1.4 does not attest or include
+Phase 17 by implication.
+
 Do not automatically run all phases in one unattended pass.
 
 ---
@@ -2593,39 +2601,57 @@ That is the architecture to preserve.
 
 ---
 
-# Phase 17 — AI-first headless CAD layer (2026-12-04)
+# PHASE 17 â€” AI-first Headless CAD acceptance (2026-12-05)
 
-Status: **implemented and verified on Windows; live-agent and Ubuntu gates open**
+Status: Windows implementation evidence exists. Overall mission remains NO-GO
+until gates Aâ€“I pass with reproducible evidence.
 
-Phase 17 extends the same CAD rather than replacing it:
+Phase 17 extends the existing authoritative CAD core. It adds a headless client
+and validation gates while retaining Desktop and Quest as specialized clients.
+All live clients use one document, feature graph, history and authoritative
+B-Rep. A standalone MCP document is not evidence of live Desktop/Quest
+co-editing.
 
-- **KML 1** — original declarative language (lexer/parser/AST/static validator/
-  runtime) lowering to the existing typed OCCT command system, with EBNF and
-  GBNF grammars.
-- **Semantic selectors** — persistent OCAF/TNaming IDs, explicit empty/ambiguous
-  results.
-- **Headless runtime** — `packages/agent` (`@kreoda/agent`), `kreoda` CLI, Node
-  22+, no Electron/GPU; same `kreoda-core` sidecar.
-- **Official MCP** — 5 progressive tools (`model`, `inspect`, `transaction`,
-  `export`, `spec`); compact schema; stdio only. The existing authenticated
-  Hermes/session bridge remains the live Desktop/Quest path.
-- **Autonomous loop** — budgeted plan/model/inspect/validate/correct loop with
-  persistent requirements, checkpoints and a deterministic compliance matrix;
-  live provider run remains blocked (no credentials).
-- **Validation/DFM/export** — B-Rep and mesh gates, sampled thickness,
-  interference, FDM profiles, CPU PNG/SVG, independent export parse + re-import.
-- **Benchmark** — 50 original tasks, 2 holdout, analytic expectations, kernel
-  result 50/50; agent benchmark harness ready but not live.
+## Gate plan Aâ€“I
 
-Evidence and limits:
+| Gate | Work and acceptance evidence | Current status |
+|---|---|---|
+| A. Transaction ownership | Reproduce and resolve implicit model calls inside explicit transactions. Verify owner, revision, commit, rollback and error semantics across MCP calls. | OPEN. Audit reproduced TRANSACTION_BUSY for explicit begin followed by implicit model. |
+| B. Persistence and export integrity | Define durable pairing and recovery for .icad plus sidecar. Verify crash/reopen at every write boundary. Report model commit and post-commit export result separately. | OPEN. Pair has no shared filesystem atomic commit. Standalone export errors can arrive after commit. |
+| C. Ubuntu headless CI | Run a clean Ubuntu job with real OCCT, CLI, MCP and package tests. Retain hosted logs and artifact hashes. | OPEN. Hosted Ubuntu reached vcpkg. Missing autotools blocked the first run and the workflow now installs them. |
+| D. Comparison oracle | Adapt the candidate benchmark to supported command semantics, exact dimensions, output formats and tolerances. Keep source implementations independent. | PARTIAL. Forma built from the pinned source. Independent FreeCAD oracle confirmed the cylinder and P01 STEP fixtures. |
+| E. Authenticated relay adapter | Route a headless agent through the existing authenticated session bridge. Verify one authoritative document, transaction owner and conflict policy for Desktop, Quest and agent. | OPEN. Current standalone MCP tests do not establish a shared session. |
+| F. Matched agent benchmark | Freeze model/version, prompt, context, sampling, tool descriptions, retry rules and time/token budgets. Run identical tasks and publish raw outputs. | PARTIAL. Paired P01 pilot used Flash Next, identical prompt and budget, and independent STEP checks. Full matched suite pending. |
+| G. Geometry acceptance | Independently measure validity, volume, extents and interchange on common fixtures. Report exact B-Rep checks separately from mesh and tessellation checks. | PARTIAL. Windows kernel suite, FreeCAD STEP/STL checks and two paired geometry fixtures verified. |
+| H. Agent behavior acceptance | Score task completion, correction count, tool calls, tokens, latency and failure class from Gate F. Keep scripted unit coverage separate. | PARTIAL. Pilot geometry passed for both engines. One completed autonomously within the budget. Suite metrics remain open. |
+| I. Physical client compatibility | Exercise the authenticated shared-session workflow with Desktop and a physical Quest. Record live updates, undo/redo, reconnect, interaction and device results. | OPEN. No physical headset run was part of this audit. |
 
-- `docs/phase-17-final-report.md`
-- `docs/phase-17-acceptance-gates.md`
-- `docs/kml-spec.md`
-- `docs/benchmarks/kernel-2026-12-04/`
-- `docs/kreoda-vs-forma.md`
+## Execution order
 
-Desktop, Quest and Agent continue to share one document, one B-Rep, one feature
-graph and one history. No form of Phase 17 replaces those clients or introduces
-a second geometry authority. Renaming or abandoning the Desktop/Quest goals is
-not permitted.
+1. Close A and B before claiming mixed transactions or save integrity.
+2. Establish C on a hosted Ubuntu runner. Complete D before any head-to-head
+   performance claim.
+3. Implement E against the existing authoritative session. Do not start a
+   parallel live document authority.
+4. Run F after the oracle and relay are frozen. Report G geometry results and
+   H agent results as separate outcomes.
+5. Complete I in a device lab. Keep physical compatibility separate from
+   kernel and agent scores.
+
+Hosted CI, a matched provider suite and a device lab supply the remaining
+evidence. The single paired pilot demonstrates the measurement protocol.
+[Paired pilot evidence](docs/benchmarks/paired-pilot-2026-12-05.json)
+
+## Evidence and release boundary
+
+- [Windows audit matrix and reproduced measurements](docs/kreoda-vs-forma.md)
+- [Phase 17 acceptance record](docs/phase-17-acceptance-gates.md)
+- [KML specification](docs/kml-spec.md)
+- [Headless architecture](docs/phase-17-ai-first-headless-architecture.md)
+- [Final Phase 17 report](docs/phase-17-final-report.md)
+
+Phase 17 does not renumber or close the Desktop and Quest milestones in Phases
+10â€“16. It relies on their existing session architecture for live co-editing.
+Release 0.1.4 remains scoped to its verified payload and does not imply Phase
+17 acceptance. Overall mission status stays NO-GO until all applicable gates
+Aâ€“I have reproducible evidence.

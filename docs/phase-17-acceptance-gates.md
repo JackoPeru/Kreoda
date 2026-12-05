@@ -33,14 +33,14 @@ A claim is listed as PASS only with a command/run in this session.
 
 | # | Gate | Why blocked | Consequence |
 |---|---|---|---|
-| 18 | Live autonomous agent benchmark | No `KREODA_LLM_*`/OpenAI/Hermes endpoint or credentials on this host | Agent harness exercised only with `ScriptedProvider`; **no agentic success rate is claimed** |
-| 19 | Ubuntu Server headless run | No WSL distro and no Docker on this host | Linux source build instructions provided; gate open |
-| 20 | External GUI MCP clients (Claude Code/Desktop, Codex, Hermes live) | Not installed/configured in this environment | raw MCP protocol harness passes; client-specific acceptance open |
+| 18 | Live autonomous agent benchmark | Flash Next exercised on a single paired task | Full suite success rates are unmeasured |
+| 19 | Ubuntu Server headless run | First hosted run reached vcpkg and failed on missing autotools prerequisites | Workflow and install guide now include the prerequisites. Passing hosted run pending |
+| 20 | External GUI MCP clients (Claude Code/Desktop, Codex, Hermes live) | Official MCP SDK negotiated stdio and verified a real model | Application-specific acceptance remains open |
 | 21 | Live Desktop/Quest co-editing with headless MCP | Standalone server owns a different document by design; live bridge is the existing authenticated Hermes/session path | No simultaneous live-session claim |
 | 22 | Real helical threads | Native swept helical B-Rep (`thread`) with ISO metric basic-profile geometry, ISO-derived flats and depths and a crest-advance section test; external/internal square-thread helpers; 60-degree flank regression test passes; tolerance classes/rounded roots not modeled | **PASS (basic profile)** |
 | 23 | Full KML coverage of surface loft/sweep/offset/trim/extend | All native surface commands lowered in KML; dedicated end-to-end tests cover loft, sweep, offset, trim, extend, extrude/thicken and sew (open + solid modes) | PASS |
 | 24 | Physical Desktop/Quest interaction | Hardware/headset not part of this run | Unchanged from prior phases |
-| 25 | Forma same-model head-to-head | Requires building Forma + identical model credentials/budgets | Not claimed |
+| 25 | Forma same-model head-to-head | Paired single-task pilot with independently verified geometry | Full matched suite pending. [Pilot](benchmarks/paired-pilot-2026-12-05.json) |
 
 ## Verdict
 
