@@ -29,7 +29,7 @@ from anywhere; otherwise `kreoda` searches `native/kreoda-core/build/Release`,
 
 ```bash
 sudo apt update
-sudo apt install -y build-essential cmake ninja-build git curl unzip pkg-config \
+sudo apt install -y build-essential cmake ninja-build git curl unzip pkg-config autoconf autoconf-archive automake libtool \
   libgl1-mesa-dev libx11-dev libxext-dev libxrender-dev libxi-dev \
   libxfixes-dev libxrandr-dev libxcursor-dev libfontconfig1-dev \
   libfreetype6-dev libpng-dev libtbb-dev
