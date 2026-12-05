@@ -1,0 +1,153 @@
+name: ci-headless-ubuntu
+
+on:
+  push:
+    branches:
+      - codex/ai-first-mission
+    paths:
+      - .github/workflows/ci-headless-ubuntu.yml
+      - apps/**
+      - native/kreoda-core/**
+      - packages/**
+      - patches/**
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - package.json
+      - scripts/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  headless-ubuntu:
+    name: Headless core and agent (Ubuntu 24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Record run provenance
+        run: |
+          mkdir -p artifacts/headless-ci
+          printf 'commit=%s\n' "$GITHUB_SHA" | tee artifacts/headless-ci/provenance.log
+          printf 'runner_os=%s\n' "$RUNNER_OS" | tee -a artifacts/headless-ci/provenance.log
+          . /etc/os-release
+          printf 'os=%s\n' "$PRETTY_NAME" | tee -a artifacts/headless-ci/provenance.log
+          printf 'kernel=%s\n' "$(uname -sr)" | tee -a artifacts/headless-ci/provenance.log
+          printf 'node=%s\n' "$(node --version)" | tee -a artifacts/headless-ci/provenance.log
+          printf 'pnpm=%s\n' "$(pnpm --version)" | tee -a artifacts/headless-ci/provenance.log
+          if [[ -v DISPLAY || -v WAYLAND_DISPLAY ]]; then
+            echo 'Runner unexpectedly has display environment variables.' >&2
+            exit 1
+          fi
+          printf 'display_environment=unset\n' | tee -a artifacts/headless-ci/provenance.log
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build git curl unzip pkg-config \
+            libgl1-mesa-dev libx11-dev libxext-dev libxrender-dev libxi-dev \
+            libxfixes-dev libxrandr-dev libxcursor-dev libfontconfig1-dev \
+            libfreetype6-dev libpng-dev libtbb-dev
+
+      - name: Install JavaScript dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup vcpkg from manifest baseline
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgDirectory: ${{ github.workspace }}/vcpkg
+          vcpkgJsonGlob: native/kreoda-core/vcpkg.json
+
+      - name: Restore vcpkg package cache
+        id: vcpkg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .vcpkg-binary-cache
+          key: vcpkg-headless-${{ runner.os }}-${{ hashFiles('native/kreoda-core/vcpkg.json') }}
+          restore-keys: |
+            vcpkg-headless-${{ runner.os }}-
+
+      - name: Configure vcpkg binary cache
+        run: |
+          mkdir -p .vcpkg-binary-cache
+          printf 'VCPKG_BINARY_SOURCES=clear;files,%s/.vcpkg-binary-cache,readwrite\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+
+      - name: Configure native core with real OCCT
+        run: |
+          set -o pipefail
+          cmake -S native/kreoda-core -B native/kreoda-core/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/vcpkg/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_TARGET_TRIPLET=x64-linux \
+            -DVCPKG_MANIFEST_MODE=ON \
+            -DWITH_OCCT=ON \
+            -DKREODA_ALLOW_STUB_CORE=OFF \
+            -DBUILD_TESTING=ON 2>&1 | tee artifacts/headless-ci/cmake-configure.log
+
+      - name: Save vcpkg package cache
+        if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: .vcpkg-binary-cache
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
+
+      - name: Build native core and tests
+        run: |
+          set -o pipefail
+          cmake --build native/kreoda-core/build --parallel 2 2>&1 | tee artifacts/headless-ci/cmake-build.log
+
+      - name: Native self-test
+        run: |
+          set -o pipefail
+          env -u DISPLAY -u WAYLAND_DISPLAY ./native/kreoda-core/build/kreoda-core --self-test 2>&1 | tee artifacts/headless-ci/native-self-test.log
+
+      - name: Native CTest suite
+        run: |
+          set -o pipefail
+          env -u DISPLAY -u WAYLAND_DISPLAY ctest --test-dir native/kreoda-core/build \
+            --output-on-failure --parallel 2 --output-junit artifacts/headless-ci/ctest.xml \
+            2>&1 | tee artifacts/headless-ci/ctest.log
+
+      - name: Build workspace
+        run: |
+          set -o pipefail
+          env -u DISPLAY -u WAYLAND_DISPLAY pnpm build 2>&1 | tee artifacts/headless-ci/pnpm-build.log
+
+      - name: Headless agent tests with compiled core
+        run: |
+          set -o pipefail
+          env -u DISPLAY -u WAYLAND_DISPLAY \
+            KREODA_CORE="$GITHUB_WORKSPACE/native/kreoda-core/build/kreoda-core" \
+            pnpm --filter @kreoda/agent test 2>&1 | tee artifacts/headless-ci/agent-test.log
+
+      - name: Kernel holdout benchmark with compiled core
+        run: |
+          set -o pipefail
+          env -u DISPLAY -u WAYLAND_DISPLAY \
+            KREODA_CORE="$GITHUB_WORKSPACE/native/kreoda-core/build/kreoda-core" \
+            node packages/agent/bin/kreoda.mjs bench kernel --holdout-only \
+              --out artifacts/headless-ci/kernel-holdout 2>&1 | tee artifacts/headless-ci/kernel-holdout.log
+
+      - name: Upload headless evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: headless-ubuntu-evidence
+          path: |
+            artifacts/headless-ci/*.log
+            artifacts/headless-ci/ctest.xml
+            artifacts/headless-ci/kernel-holdout/report.json
+            artifacts/headless-ci/kernel-holdout/results.md
+          if-no-files-found: warn
+          retention-days: 30

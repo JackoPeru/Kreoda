@@ -29,9 +29,6 @@ jobs:
       - name: JS lint
         run: pnpm -r lint
 
-      - name: JS unit tests
-        run: pnpm -r test
-
       - name: Verify hidden renderer crash harness
         run: pnpm --filter @kreoda/desktop test:renderer-crash-harness
 
@@ -94,6 +91,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ctest --test-dir native/kreoda-core/build -C Release --output-on-failure --verbose
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: JS unit tests
+        env:
+          KREODA_CORE: ${{ github.workspace }}/native/kreoda-core/build/Release/kreoda-core.exe
+        run: pnpm -r test
 
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4

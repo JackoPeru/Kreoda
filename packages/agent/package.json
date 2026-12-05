@@ -10,7 +10,7 @@
   },
   "scripts": {
     "build": "node ../../node_modules/typescript/bin/tsc -p tsconfig.json",
-    "test": "node --test --test-concurrency=1 dist/test/",
+    "test": "node bin/run-tests.mjs",
     "lint": "node ../../node_modules/typescript/bin/tsc --noEmit -p tsconfig.json",
     "cli": "node bin/kreoda.mjs"
   },
