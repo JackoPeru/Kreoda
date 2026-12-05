@@ -1,4 +1,4 @@
-import { createHash, generateKeyPairSync, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   BUILTIN_UPDATE_FEED_URL,
   BUILTIN_UPDATE_PUBLIC_KEY,
+  checkTrustedFeed,
   createInstallOnQuitHandler,
   downloadPinned,
   fetchManifest,
@@ -23,6 +24,25 @@ import {
 } from "../electron/updater";
 
 const tempDirs: string[] = [];
+
+function signedManifest(
+  version: string,
+  privateKey: KeyObject,
+  url = officialReleaseInstallerUrl(version),
+): UpdateManifest {
+  const manifest: UpdateManifest = {
+    version,
+    url,
+    sha256: "a".repeat(64),
+    signature: "",
+  };
+  manifest.signature = sign(
+    null,
+    Buffer.from(`${manifest.version}\n${manifest.url}\n${manifest.sha256}`),
+    privateKey,
+  ).toString("base64");
+  return manifest;
+}
 
 async function makeTemp(): Promise<string> {
   await mkdir(tmpdir(), { recursive: true });
@@ -123,6 +143,50 @@ describe("desktop updater runtime", () => {
     expect(verifyManifest(manifest, publicKeyPem)).toBe(true);
     expect(verifyManifest({ ...manifest, url: `${manifest.url}?evil=1` }, publicKeyPem)).toBe(false);
     expect(BUILTIN_UPDATE_PUBLIC_KEY).toContain("BEGIN PUBLIC KEY");
+  });
+
+  it("authenticates current and older manifests before reporting unavailable", async () => {
+    const trusted = generateKeyPairSync("ed25519");
+    const untrusted = generateKeyPairSync("ed25519");
+    const publicKeyPem = trusted.publicKey.export({ type: "spki", format: "pem" }).toString();
+    let manifest = signedManifest("0.1.3", trusted.privateKey);
+    const server = createServer((_request, response) => response.end(JSON.stringify(manifest)));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address() as AddressInfo;
+    const feedUrl = `http://127.0.0.1:${address.port}/feed.json`;
+    try {
+      for (const version of ["0.1.3", "0.1.2"]) {
+        manifest = signedManifest(version, trusted.privateKey);
+        await expect(checkTrustedFeed(feedUrl, "0.1.3", publicKeyPem, { official: true })).resolves.toEqual({
+          available: false,
+        });
+
+        manifest = signedManifest(version, untrusted.privateKey);
+        await expect(checkTrustedFeed(feedUrl, "0.1.3", publicKeyPem, { official: true })).rejects.toThrow(
+          /signature is invalid/,
+        );
+      }
+
+      manifest = signedManifest("0.1.4", trusted.privateKey);
+      await expect(checkTrustedFeed(feedUrl, "0.1.3", publicKeyPem, { official: true })).resolves.toEqual({
+        available: true,
+        manifest,
+      });
+
+      manifest = signedManifest(
+        "0.1.3",
+        trusted.privateKey,
+        officialReleaseInstallerUrl("0.1.2"),
+      );
+      await expect(checkTrustedFeed(feedUrl, "0.1.3", publicKeyPem, { official: true })).rejects.toThrow(
+        /official update URL does not match signed release version/,
+      );
+    } finally {
+      await new Promise<void>((resolve, reject) => server.close((error) => {
+        if (error) reject(error);
+        else resolve();
+      }));
+    }
   });
 
   it("removes a partial download when its digest does not match", async () => {

@@ -22,12 +22,10 @@ import { FrameDecoder } from "@kreoda/protocol";
 import { handleSquirrelLifecycle } from "./squirrel-lifecycle";
 import {
   createInstallOnQuitHandler,
-  checkFeed,
+  checkTrustedFeed,
   downloadPinned,
-  isOfficialReleaseInstallerUrl,
   resolveUpdateConfig,
   shouldAutoCheckUpdates,
-  verifyManifest,
   verifyPinnedInstaller,
   type UpdateManifest,
   type UpdateRuntimeConfig,
@@ -381,14 +379,15 @@ if (!squirrelLifecycleHandled && (backgroundTest || app.hasSingleInstanceLock())
   });
 
   let updateCheckFlight:
-    | { key: string; promise: ReturnType<typeof checkFeed> }
+    | { key: string; promise: ReturnType<typeof checkTrustedFeed> }
     | null = null;
   let updateWorkflowFlight: Promise<UpdateWorkflowResult> | null = null;
-  function checkUpdateFeed(config: UpdateRuntimeConfig): ReturnType<typeof checkFeed> {
-    const key = `${config.feedUrl}\0${app.getVersion()}\0${config.official}`;
+  function checkUpdateFeed(config: UpdateRuntimeConfig): ReturnType<typeof checkTrustedFeed> {
+    const key = `${config.feedUrl}\0${app.getVersion()}\0${config.official}\0${config.publicKeyPem}`;
     if (updateCheckFlight?.key === key) return updateCheckFlight.promise;
-    let promise: ReturnType<typeof checkFeed>;
-    promise = checkFeed(config.feedUrl, app.getVersion(), {
+    let promise: ReturnType<typeof checkTrustedFeed>;
+    promise = checkTrustedFeed(config.feedUrl, app.getVersion(), config.publicKeyPem, {
+      official: config.official,
       allowGitHubReleaseRedirects: config.official,
     }).finally(() => {
       if (updateCheckFlight?.promise === promise) updateCheckFlight = null;
@@ -410,12 +409,6 @@ if (!squirrelLifecycleHandled && (backgroundTest || app.hasSingleInstanceLock())
     if (!config) return null;
     const { available, manifest } = await checkUpdateFeed(config);
     if (!available || !manifest) return null;
-    if (config.official && !isOfficialReleaseInstallerUrl(manifest.url, manifest.version)) {
-      throw new Error("official update URL does not match signed release version");
-    }
-    if (!verifyManifest(manifest, config.publicKeyPem)) {
-      throw new Error("update manifest signature is invalid");
-    }
     return { config, manifest };
   }
 

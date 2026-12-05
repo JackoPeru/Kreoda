@@ -60,6 +60,19 @@ inputs against the build tree used for the suite).
 - **Known functional limit.** `CreateHolePattern` accepts 1–4 per-point `featureIds` but commits one
   cumulative `HolePattern` record under the first id; the remaining ids are correlation-only.
 
+## Windows Desktop release 0.1.4
+
+- **Published release.** Tag `v0.1.4` points to commit `960c32fcb63ea7329067c1fcb91e778e9c73b8ba`. The published
+  `Kreoda-Setup.exe` was verified as Authenticode-signed and timestamped with self-signed `CN=Kreoda`. The
+  Ed25519-signed update manifest uses a separate public key pinned in the app. Verification covers
+  `Kreoda-Setup.exe` only. [Release](https://github.com/JackoPeru/Kreoda/releases/tag/v0.1.4)
+- **Windows CI.** The release commit passed 450/450 CTest, 109 Electron tests with 1 skipped
+  (`phase14-hermes-live`), and crash/recovery 32/32 with the production core restored. [Windows CI](https://github.com/JackoPeru/Kreoda/actions/runs/47434182152)
+- **Clean Windows upgrade.** Installed public 0.1.3, checked for updates and downloaded the signed
+  update in app, accepted installation on close, relaunched 0.1.4, and verified its shortcut and UI
+  state. [Upgrade check](https://github.com/JackoPeru/Kreoda/actions/runs/47433584157)
+- Physical Quest, live Hermes, and the external security review remain open.
+
 ## Release validation (2026-11-27)
 
 - **Dependencies and notices.** Zod 4.6.7 is used across Desktop, protocol and command-schema;
@@ -252,8 +265,8 @@ A live Hermes agent proposal accepted on the physical headset remains open.
 3. Pristine LAN pairing on a factory-clean headset (no USB provisioning).
 4. On-device performance acceptance for the current APK (frame cadence/LOD under the roadmap targets).
 5. Any remaining visual sign-off of Phase 15/16 flows on the headset.
-6. Trusted Authenticode code-signing certificate and signed installer/notarization. Only self-signed
-   development certificates are present; Squirrel/ZIP outputs are unsigned.
+6. A publicly trusted Authenticode signing certificate remains outstanding. The published `Kreoda-Setup.exe` uses
+   the timestamped, self-signed `CN=Kreoda` signature documented above.
 7. External security review. The earlier `zod@3.25.76` advisory is resolved: Zod 4.6.7 is in use and
    `pnpm audit --prod` reports 0 advisories across 68 dependencies; an independent third-party review is
    still outstanding.
