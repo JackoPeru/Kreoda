@@ -122,6 +122,11 @@ Independent analytic references report volumetric IoU and symmetric-difference
 volume for eight primitive and plate fixtures after centre alignment. Four
 plate fixtures also use three STEP cross-sections and full-height probes at
 the requested bore centres. The reported diameters come from section areas.
+The runner starts both sessions in millimetres and records Forma's unit
+setup separately from the model's calls. The traces time each MCP call and
+provider response. A scripted invalid-box fixture on each engine recorded
+one rejected tool call, a corrected invocation, valid independent geometry
+and FINAL.
 
 Overall mission status remains **NO-GO**. Full-suite matched comparisons,
 Codex/Claude/Hermes application acceptance, and physical Quest acceptance

@@ -210,7 +210,7 @@ function mcpContent(result) {
     if (item.type === "resource") return `[resource omitted: ${item.resource?.uri ?? "unknown"}]`;
     return `[${item.type ?? "content"} omitted]`;
   });
-  const value = { isError: result?.isError === true, content, ...(result?.structuredContent ? { structuredContent: sanitize(result.structuredContent) } : {}) };
+  const value = { isError: result?.isError === true || result?.structuredContent?.ok === false, content, ...(result?.structuredContent ? { structuredContent: sanitize(result.structuredContent) } : {}) };
   return { value, text: JSON.stringify(value) };
 }
 
@@ -220,8 +220,7 @@ function toolExportArgs(engine, task, sessionDir, index, input) {
   delete args.paths;
   delete args.out;
   const ext = engine === "forma" ? formatExtension(task.export?.format ?? "step") : formatExtension(args.format ?? task.export?.format ?? "step");
-  if (engine === "forma") args.path = join(sessionDir, `model-export-${index}.${ext}`);
-  else args.path = join(sessionDir, `model-export-${index}.${ext}`);
+  args.path = join(sessionDir, `model-export-${index}.${ext}`);
   if (engine === "kreoda") {
     args.format = ext;
     args.verify = true;
@@ -291,8 +290,9 @@ async function runAgent({ engine, task, attempt, settings, provider, client, ser
   const start = Date.now();
   for (let turn = 1; turn <= settings.iterations; turn++) {
     try {
+      const requestStart = performance.now();
       const response = await chat(provider, messages, llmTools, settings.maxTokens, settings.timeoutMs);
-      const record = { turn, content: sanitizeText(response.content), finishReason: response.finishReason, usage: response.usage, calls: [] };
+      const record = { turn, providerMs: performance.now() - requestStart, content: sanitizeText(response.content), finishReason: response.finishReason, usage: response.usage, calls: [] };
       turns.push(record);
       finalEmitted = response.toolCalls.length === 0 && isFinal(response.content);
       const assistant = { role: "assistant", content: response.content || null };
@@ -305,11 +305,13 @@ async function runAgent({ engine, task, attempt, settings, provider, client, ser
         toolCalls++;
         const args = parseToolArguments(call.arguments);
         let safeResult;
+        let mcpMs = null;
         if (!args || !byName.has(call.name)) {
           safeResult = { isError: true, content: [!args ? "invalid JSON tool arguments" : `unknown tool: ${call.name}`] };
         } else {
           const actualArgs = call.name === "export" ? toolExportArgs(engine, task, sessionDir, toolCalls, args) : args;
           for (const key of ["path", "paths", "out"]) if (call.name !== "export") delete actualArgs[key];
+          const callStart = performance.now();
           try {
             safeResult = mcpContent(await safeToolCall(client, call.name, actualArgs, settings.timeoutMs)).value;
           } catch (toolError) {
@@ -319,9 +321,9 @@ async function runAgent({ engine, task, attempt, settings, provider, client, ser
               status = "mcp_timeout";
               toolTimedOut = true;
             }
-          }
+          } finally { mcpMs = performance.now() - callStart; }
         }
-        record.calls.push({ id: call.id, name: call.name, arguments: sanitize(args ?? call.arguments), isError: safeResult.isError, result: safeResult });
+        record.calls.push({ id: call.id, name: call.name, arguments: sanitize(args ?? call.arguments), mcpMs, isError: safeResult.isError, result: safeResult });
         messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(safeResult) });
         if (toolTimedOut) break;
       }
@@ -475,7 +477,7 @@ async function writeJson(path, value) {
 }
 
 async function runCandidate({ engine, task, attempt, settings, provider, binaries, sdkInfo }) {
-  const candidateDir = join(settings.runRoot, task.id, `attempt-${String(attempt).padStart(2, "2")}`, engine);
+  const candidateDir = join(settings.runRoot, task.id, `attempt-${String(attempt).padStart(2, "0")}`, engine);
   const sessionDir = join(candidateDir, "session");
   await mkdir(candidateDir, { recursive: true });
   await mkdir(sessionDir, { recursive: false });
@@ -490,7 +492,7 @@ async function runCandidate({ engine, task, attempt, settings, provider, binarie
     attempt, timeoutMs: settings.timeoutMs, formaRevision: PINNED_FORMA,
     formaSourceRevisionVerified: settings.formaSourceRevisionVerified,
     providerPolicy: { retries: 0, perRequestTimeoutMs: settings.timeoutMs },
-    sdk: sdkInfo, binaries, initialState: { sessionDirectoryEmpty: true, projectFilePresent: false },
+    sdk: sdkInfo, binaries, initialState: { sessionDirectoryEmpty: true, projectFilePresent: false, units: "mm" },
   };
   let client = null;
   let server = null;
@@ -505,6 +507,13 @@ async function runCandidate({ engine, task, attempt, settings, provider, binarie
     const listing = await listServerTools(client, settings.timeoutMs);
     serverTools = (listing.tools ?? []).map(removeOutputFields);
     if (!serverTools.length) throw Object.assign(new Error("MCP server returned no tools"), { code: "MCP_TOOLS" });
+    // Kreoda already starts in millimetres. Match that initial unit in Forma.
+    if (engine === "forma") {
+      const args = { code: 'units("mm")', strict: true };
+      const response = mcpContent(await safeToolCall(client, "eval", args, settings.timeoutMs)).value;
+      configuration.initialState.unitsSetup = { tool: "eval", args, response };
+      if (response.isError) throw Object.assign(new Error("Forma rejected millimetre setup"), { code: "MCP_UNITS" });
+    }
     agent = await runAgent({ engine, task, attempt, settings, provider, client, serverTools, sessionDir });
   } catch (error) {
     agent.status = error?.code === "MCP_TIMEOUT" ? "mcp_timeout" : "mcp_error";
@@ -521,7 +530,7 @@ async function runCandidate({ engine, task, attempt, settings, provider, binarie
         : { path: stepPath, scene: true };
       const response = await safeToolCall(client, "export", args, settings.timeoutMs);
       const result = mcpContent(response).value;
-      harnessExport = { status: response.isError ? "error" : "requested", isError: response.isError === true, result };
+      harnessExport = { status: result.isError ? "error" : "requested", isError: result.isError, result };
     } catch (error) {
       harnessExport = { status: "error", reason: jsonLogError(error).message };
     }
@@ -541,10 +550,23 @@ async function runCandidate({ engine, task, attempt, settings, provider, binarie
   }
   const requirements = checkRequirements(task, verification);
   const scores = candidateScores(agent, verification, requirements);
+  const calls = agent.turns.flatMap((turn) => turn.calls);
+  const modelling = calls.filter((call) => call.name === (engine === "kreoda" ? "model" : "eval") && call.mcpMs !== null);
+  const firstError = calls.findIndex((call) => call.isError);
+  const timing = {
+    modellingMcpMs: modelling.length ? modelling.reduce((sum, call) => sum + call.mcpMs, 0) : null,
+    providerResponseMs: agent.turns.length ? agent.turns.reduce((sum, turn) => sum + turn.providerMs, 0) : null,
+  };
+  const recovery = {
+    toolErrors: calls.filter((call) => call.isError).length,
+    finishedWithValidGeometryAfterError: firstError >= 0
+      ? agent.finalEmitted && scores.geometry === "pass" && calls.slice(firstError + 1).some((call) => modelling.includes(call) && !call.isError)
+      : null,
+  };
   const candidateResult = {
     schema: "paired-cad-result/v1", engine, taskId: task.id, attempt,
     agent: { status: agent.status, error: agent.error, finalEmitted: agent.finalEmitted, toolCalls: agent.toolCalls, elapsedMs: agent.elapsedMs, usage: agent.usage },
-    harnessExport, independentGeometry: verification, requirements, scores,
+    harnessExport, independentGeometry: verification, requirements, scores, timing, recovery,
     provenance: { configuration: "config.json", trace: "trace.json" },
     mcpServerStderrBytes: stderrByteCount,
   };
@@ -552,7 +574,7 @@ async function runCandidate({ engine, task, attempt, settings, provider, binarie
     schema: "paired-cad-trace/v1", engine, task: { id: task.id, title: task.title }, attempt,
     common, assertions, model: provider.model, status: agent.status, error: agent.error,
     finalEmitted: agent.finalEmitted, toolCalls: agent.toolCalls, elapsedMs: agent.elapsedMs, usage: agent.usage,
-    turns: agent.turns, toolSchemas: agent.toolSchema, llmToolSchema: agent.llmToolSchema, harnessExport, independentGeometry: verification, requirements, scores,
+    turns: agent.turns, toolSchemas: agent.toolSchema, llmToolSchema: agent.llmToolSchema, harnessExport, independentGeometry: verification, requirements, scores, timing, recovery,
   };
   await writeJson(join(candidateDir, "config.json"), configuration);
   await writeJson(join(candidateDir, "trace.json"), trace);
