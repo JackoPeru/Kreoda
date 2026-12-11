@@ -260,3 +260,41 @@ TEST(Session11, AbandonedTransactionExpiresAndUnfences) {
   EXPECT_FALSE(ocaf.InTransaction());
   ocaf.SetTransactionTimeoutForTest(std::chrono::milliseconds(660000));
 }
+
+TEST(Session11, ExpiredTransactionIdCannotFallThroughToStandaloneMutation) {
+  auto& ocaf = kreoda::OcafLive::instance();
+  kreoda::DocumentStore::instance().create("txn-expired-id");
+  const auto revision = kreoda::DocumentStore::instance().revision();
+  const auto undos = ocaf.AvailableUndos();
+  ASSERT_TRUE(ok(rpc(
+      R"({"protocolVersion":1,"requestId":"x1","documentId":"txn-expired-id","type":27,"transactionId":"expired-owner"})")));
+  ASSERT_TRUE(ok(rpc(
+      R"({"protocolVersion":1,"requestId":"x2","documentId":"txn-expired-id","type":3,"featureId":"rolled-back-box","widthMm":10,"heightMm":10,"depthMm":10,"transactionId":"expired-owner"})")));
+
+  ocaf.SetTransactionTimeoutForTest(std::chrono::milliseconds(1));
+  std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  const auto malformed = rpc(
+      R"({"protocolVersion":1,"requestId":"x3a","documentId":"txn-expired-id","type":3,"featureId":"malformed-box","widthMm":10,"heightMm":10,"depthMm":10,"transactionId":"expired-owner",})");
+  EXPECT_TRUE(has(malformed, "BAD_ENVELOPE")) << malformed;
+  EXPECT_TRUE(ocaf.InTransaction());
+  EXPECT_FALSE(kreoda::ShapeStore::instance().contains("malformed-box"));
+  const auto stale = rpc(
+      R"({"protocolVersion":1,"requestId":"x3","documentId":"txn-expired-id","type":3,"featureId":"stale-box","widthMm":10,"heightMm":10,"depthMm":10,"transactionId":"expired-owner"})");
+  EXPECT_TRUE(has(stale, "NO_TRANSACTION")) << stale;
+  EXPECT_FALSE(ocaf.InTransaction());
+  EXPECT_FALSE(kreoda::ShapeStore::instance().contains("rolled-back-box"));
+  EXPECT_FALSE(kreoda::ShapeStore::instance().contains("stale-box"));
+  EXPECT_EQ(kreoda::DocumentStore::instance().revision(), revision);
+  EXPECT_EQ(ocaf.AvailableUndos(), undos);
+  const auto staleRead = rpc(
+      R"({"protocolVersion":1,"requestId":"x3b","documentId":"txn-expired-id","type":26,"transactionId":"expired-owner"})");
+  EXPECT_TRUE(has(staleRead, "NO_TRANSACTION")) << staleRead;
+
+  const auto standalone = rpc(
+      R"({"protocolVersion":1,"requestId":"x4","documentId":"txn-expired-id","type":3,"featureId":"standalone-box","widthMm":10,"heightMm":10,"depthMm":10})");
+  EXPECT_TRUE(ok(standalone)) << standalone;
+  EXPECT_TRUE(kreoda::ShapeStore::instance().contains("standalone-box"));
+  EXPECT_EQ(kreoda::DocumentStore::instance().revision(), revision + 1);
+  EXPECT_EQ(ocaf.AvailableUndos(), undos + 1);
+  ocaf.SetTransactionTimeoutForTest(std::chrono::milliseconds(660000));
+}

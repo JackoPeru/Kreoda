@@ -853,6 +853,18 @@ static std::vector<uint8_t> handle_command_typed(const Json& requestJson) {
   // back once its owner has been idle past the timeout.
   OcafLive::instance().ExpireStaleTransaction();
 
+  const bool transactionControl = type == kBeginTransaction ||
+                                  type == kCommitTransaction ||
+                                  type == kRollbackTransaction;
+  const std::string transactionId =
+      json_string_field(requestJson, "transactionId", "");
+  if (!transactionControl && !transactionId.empty() &&
+      !OcafLive::instance().InTransaction()) {
+    return make_response(requestId, "error",
+                         error_body("NO_TRANSACTION",
+                                    "transactionId has no open transaction"));
+  }
+
   // §11.12 transaction fence: while a session transaction is open, only
   // joined mutating commands (carrying the owner's transactionId), the
   // transaction control commands, read-only queries and transient previews
@@ -860,8 +872,7 @@ static std::vector<uint8_t> handle_command_typed(const Json& requestJson) {
   // save/open) are always fenced — they would entangle the atomic unit.
   // Everything else is rejected honestly instead of silently joining
   // another client's transaction.
-  if (OcafLive::instance().InTransaction() && type != kBeginTransaction &&
-      type != kCommitTransaction && type != kRollbackTransaction) {
+  if (OcafLive::instance().InTransaction() && !transactionControl) {
     const bool readOnly =
         type == kGetCoreInfo || type == kRequestMesh ||
         type == kRequestSketch || type == kPreviewSketch ||
@@ -878,10 +889,8 @@ static std::vector<uint8_t> handle_command_typed(const Json& requestJson) {
       // commands are always fenced; other mutating commands must carry the
       // owner's transactionId.
       if (!readOnly && !preview) {
-        const std::string tid =
-            json_string_field(requestJson, "transactionId", "");
-        if (lifecycle || tid.empty() ||
-            tid != OcafLive::instance().TransactionOwner()) {
+        if (lifecycle || transactionId.empty() ||
+            transactionId != OcafLive::instance().TransactionOwner()) {
           return make_response(requestId, "error",
                                error_body("TRANSACTION_OPEN",
                                           "a session transaction is in progress — "
