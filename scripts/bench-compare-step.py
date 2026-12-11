@@ -5,6 +5,8 @@ import argparse
 import json
 import math
 import re
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
 from bench_step_assembly import measure_assembly
 
@@ -391,15 +393,87 @@ def verify(path, task_id, checks, assertions):
     }
 
 
+def verify_native_export(path, reference_path, task_id, format_name):
+    import FreeCAD
+    import Import
+    import Mesh
+    import Part
+
+    reference = Part.read(reference_path)
+    if reference.isNull() or not reference.isValid() or reference.Volume <= 0:
+        return {"status": "unverified", "reason": "The final STEP reference is unavailable or invalid."}
+    checks = []
+
+    def row(name, passed, expected, actual):
+        checks.append(check_row(name, "exportRoundTrip", "pass" if passed else "fail", expected, actual))
+
+    if format_name == "step":
+        solid = Part.read(path)
+        row("solid", bool(solid.Solids and solid.isValid()), "valid solid", len(solid.Solids))
+        bounds, volume = solid.BoundBox, solid.Volume
+        if task_id == "E45-step":
+            types = {type(face.Surface).__name__ for face in solid.Faces}
+            row("analyticSurfaces", {"Cylinder", "Plane"} <= types, ["Cylinder", "Plane"], sorted(types))
+    else:
+        if format_name == "glb":
+            document = FreeCAD.newDocument("PairedMeshVerifier")
+            try:
+                Import.insert(path, document.Name)
+                facets = []
+                for obj in document.Objects:
+                    if not hasattr(obj, "Shape") or obj.Shape.isNull():
+                        continue
+                    points, triangles = obj.Shape.tessellate(0.1)
+                    facets.extend(tuple(points[index] for index in triangle) for triangle in triangles)
+                mesh = Mesh.Mesh(facets)
+            finally:
+                FreeCAD.closeDocument(document.Name)
+        else:
+            mesh = Mesh.Mesh(path)
+        row("closedMesh", bool(mesh.CountFacets and mesh.isSolid() and not mesh.hasNonManifolds()
+                               and not mesh.hasNonUniformOrientedFacets()),
+            "nonempty closed manifold with consistent winding", mesh.CountFacets)
+        bounds, volume = mesh.BoundBox, mesh.Volume
+        if format_name == "3mf":
+            with ZipFile(path) as archive:
+                parts = [name for name in archive.namelist() if name.lower().endswith(".model")]
+                unit = ElementTree.fromstring(archive.read(parts[0])).get("unit", "millimeter") if len(parts) == 1 else None
+            row("unit", unit == "millimeter", "millimeter", unit)
+    extents = [bounds.XLength, bounds.YLength, bounds.ZLength]
+    reference_bounds = reference.BoundBox
+    expected_extents = [reference_bounds.XLength, reference_bounds.YLength, reference_bounds.ZLength]
+    row("roundTripExtents", all(abs(a - b) <= 0.5 for a, b in zip(extents, expected_extents)), expected_extents, extents)
+    row("roundTripVolume", abs(volume - reference.Volume) <= reference.Volume * 0.01, reference.Volume, volume)
+    if task_id == "E43-stl":
+        expected = [40, 30, 20]
+        row("promptDimensions", all(abs(a - b) <= 0.5 for a, b in zip(extents, expected)), expected, extents)
+    if task_id == "E44-3mf":
+        row("flangeDiameter", all(abs(d - 40) <= 0.5 for d in extents[:2]), [40, 40], extents[:2])
+    return {
+        "schema": "freecad-native-export-verification/v1",
+        "freecadVersion": ".".join(FreeCAD.Version()[:3]),
+        "status": "pass" if all(check["status"] == "pass" for check in checks) else "fail",
+        "format": format_name,
+        "checks": checks,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("step_path")
     parser.add_argument("--task-id", required=True)
     parser.add_argument("--checks-json", default="[]")
     parser.add_argument("--assertions-json", default="{}")
+    parser.add_argument("--native-format", choices=("stl", "3mf", "step", "glb"))
+    parser.add_argument("--compare-step")
     args = parser.parse_args()
+    if bool(args.native_format) != bool(args.compare_step):
+        parser.error("--native-format and --compare-step must be used together")
     try:
-        result = verify(args.step_path, args.task_id, json.loads(args.checks_json), json.loads(args.assertions_json))
+        if args.native_format:
+            result = verify_native_export(args.step_path, args.compare_step, args.task_id, args.native_format)
+        else:
+            result = verify(args.step_path, args.task_id, json.loads(args.checks_json), json.loads(args.assertions_json))
         code = 0
     except Exception as error:
         result = {"schema": "freecad-step-verification/v1", "taskId": args.task_id, "status": "error", "reason": f"{type(error).__name__}: FreeCAD could not verify the STEP artifact."}

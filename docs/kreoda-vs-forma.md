@@ -134,6 +134,11 @@ dependencies through incremental edits. Forma's exported geometry passed
 the same dimensional checks; parametric identity remains unmeasured.
 The width correction checks the holes against the starting datum so a
 change in the part's bounding-box centre cannot hide moved holes.
+The four format tasks reopen the agent's requested artifact in FreeCAD and
+compare it with the final scene's independently imported STEP. Both engines
+passed the scripted STL, 3MF and GLB round trips. Kreoda passed the analytic
+STEP case. Forma's tested STEP contained only planar faces and failed that
+case's cylindrical-surface requirement.
 
 Overall mission status remains **NO-GO**. Full-suite matched comparisons,
 Codex/Claude/Hermes application acceptance, and physical Quest acceptance

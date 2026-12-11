@@ -13,7 +13,9 @@ const ROOT = resolve(HERE, "..");
 const WORKSPACE_ROOT = ROOT;
 const OUTPUT_ROOT = resolve(WORKSPACE_ROOT, ".codex", "tmp");
 const PINNED_FORMA = "5cecae80d791c63d0e9524996b51a3183d6f472c";
-const SYSTEM_PROMPT = "You are a CAD modeler. Use the available tools to create the requested geometry as part body in millimetres. Use one modeling call where possible and keep the result editable as supported by this CAD system. Verify that the result satisfies the request. When done, reply FINAL. Do not write files. The harness will export the result separately.";
+const MODELING_PROMPT = "You are a CAD modeler. Use the available tools to create the requested geometry as part body in millimetres. Use one modeling call where possible and keep the result editable as supported by this CAD system. Verify that the result satisfies the request. When done, reply FINAL.";
+const SYSTEM_PROMPT = `${MODELING_PROMPT} Do not write files. The harness will export the result separately.`;
+const EXPORT_PROMPT = `${MODELING_PROMPT} Use the export tool without a path when ready to export the requested format.`;
 const DEFAULTS = { attempts: 1, iterations: 3, maxTokens: 1024, timeoutMs: 180_000 };
 
 function usage() {
@@ -215,13 +217,13 @@ function mcpContent(result) {
   return { value, text: JSON.stringify(value) };
 }
 
-function toolExportArgs(engine, task, sessionDir, index, input) {
+function toolExportArgs(engine, task, directory, input) {
   const args = { ...(input && typeof input === "object" ? input : {}) };
   delete args.path;
   delete args.paths;
   delete args.out;
   const ext = engine === "forma" ? formatExtension(task.export?.format ?? "step") : formatExtension(args.format ?? task.export?.format ?? "step");
-  args.path = join(sessionDir, `model-export-${index}.${ext}`);
+  args.path = join(directory, `model-export.${ext}`);
   if (engine === "kreoda") {
     args.format = ext;
     args.verify = true;
@@ -287,6 +289,7 @@ async function runAgent({ engine, task, settings, provider, client, serverTools,
   let finalEmitted = false;
   let status = "running";
   let error = null;
+  let nativeArtifact = null;
   let toolTimedOut = false;
   const start = Date.now();
   for (let turn = 1; turn <= settings.iterations; turn++) {
@@ -310,11 +313,19 @@ async function runAgent({ engine, task, settings, provider, client, serverTools,
         if (!args || !byName.has(call.name)) {
           safeResult = { isError: true, content: [!args ? "invalid JSON tool arguments" : `unknown tool: ${call.name}`] };
         } else {
-          const actualArgs = call.name === "export" ? toolExportArgs(engine, task, sessionDir, toolCalls, args) : args;
+          const exportDir = call.name === "export" ? await mkdtemp(join(sessionDir, "tool-export-")) : null;
+          const actualArgs = exportDir ? toolExportArgs(engine, task, exportDir, args) : args;
           for (const key of ["path", "paths", "out"]) if (call.name !== "export") delete actualArgs[key];
           const callStart = performance.now();
           try {
             safeResult = mcpContent(await safeToolCall(client, call.name, actualArgs, settings.timeoutMs)).value;
+            if (task.export && exportDir && !safeResult.isError && actualArgs.path.endsWith(`.${task.export.format}`) && existsSync(actualArgs.path)) {
+              const file = await realpath(actualArgs.path);
+              if (!isWithin(await realpath(exportDir), file) || !isWithin(await realpath(sessionDir), file)) {
+                throw new Error("Requested export artifact escaped its directory");
+              }
+              nativeArtifact = { file, turn, toolCall: toolCalls };
+            }
           } catch (toolError) {
             safeResult = { isError: true, content: [jsonLogError(toolError).message] };
             if (toolError?.code === "MCP_TIMEOUT") {
@@ -336,7 +347,7 @@ async function runAgent({ engine, task, settings, provider, client, serverTools,
       break;
     }
   }
-  return { status, error, finalEmitted, toolCalls, elapsedMs: Date.now() - start, usage: sumUsage(turns), turns, toolSchema: serverTools, llmToolSchema: llmTools };
+  return { status, error, finalEmitted, toolCalls, elapsedMs: Date.now() - start, usage: sumUsage(turns), turns, toolSchema: serverTools, llmToolSchema: llmTools, nativeArtifact };
 }
 
 function captureStderr(stream) {
@@ -372,12 +383,11 @@ async function listServerTools(client, timeoutMs) {
   } finally { clearTimeout(timer); }
 }
 
-async function runVerifier(settings, stepPath, checks, taskId, assertions) {
-  if (!existsSync(stepPath)) return { status: "unverified", reason: "harness STEP export did not create an artifact", metrics: null };
-  const file = await fileIdentity(stepPath);
-  const args = [settings.stepVerifier, stepPath, "--task-id", taskId, "--checks-json", JSON.stringify(checks), "--assertions-json", JSON.stringify(assertions)];
+async function runVerifier(settings, artifact, taskId, options) {
+  const file = await fileIdentity(artifact);
+  const args = [settings.stepVerifier, artifact, "--task-id", taskId, ...options];
   const run = await new Promise((resolveRun) => {
-    const cwd = dirname(stepPath);
+    const cwd = dirname(artifact);
     const env = { ...settings.childEnv, PYTHONDONTWRITEBYTECODE: "1", APPDATA: cwd, LOCALAPPDATA: cwd };
     const child = spawn(settings.freecadPython, args, { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
@@ -398,10 +408,11 @@ async function runVerifier(settings, stepPath, checks, taskId, assertions) {
   return { ...verification, artifact: file, verifierExitCode: run.exitCode };
 }
 
-function checkRequirements(task, verification, editCheck) {
+function checkRequirements(task, verification, editCheck, nativeExport) {
   const req = [...(verification?.checks ?? []), ...(verification?.assertions ?? [])];
   if (editCheck) req.push(editCheck);
-  if (task.export) req.push({ name: `nativeExport:${task.export.format}`, status: "unverified", reason: "Harness STEP is an independent geometry artifact; this does not certify the agent's requested native export format or round trip." });
+  if (nativeExport) req.push({ name: `nativeExport:${task.export.format}`, kind: "exportRoundTrip",
+    status: nativeExport.status === "error" ? "unverified" : nativeExport.status, reason: nativeExport.reason });
   if (task.print) req.push({ name: "printability", status: "unverified", reason: "FreeCAD STEP geometry checks do not certify slicer or print-analysis requirements." });
   if (["unverified", "error"].includes(verification?.status) && !req.some((item) => item.name === "geometry")) {
     req.unshift({ name: "geometry", status: "unverified", reason: verification?.reason ?? "No independently verified STEP geometry." });
@@ -480,6 +491,7 @@ async function writeJson(path, value) {
 async function exportAndVerify(client, engine, settings, taskId, checks, assertions, tag) {
   let exported = { status: "unverified", reason: "MCP server unavailable" };
   let verification = { status: "unverified", reason: "Harness STEP export did not create an artifact.", metrics: null };
+  let artifactPath;
   if (!client) return { exported, verification };
   try {
     const harnessDir = await mkdtemp(join(settings.sessionDir, `harness-${tag}-`));
@@ -494,12 +506,13 @@ async function exportAndVerify(client, engine, settings, taskId, checks, asserti
       if (!isWithin(await realpath(harnessDir), artifact)) throw new Error("harness STEP artifact escaped its export directory");
       const info = await stat(artifact);
       if (!info.isFile() || !info.size) throw new Error("harness STEP export did not create a nonempty file");
-      verification = await runVerifier(settings, artifact, checks, taskId, assertions);
+      artifactPath = artifact;
+      verification = await runVerifier(settings, artifact, taskId, ["--checks-json", JSON.stringify(checks), "--assertions-json", JSON.stringify(assertions)]);
     }
   } catch (error) {
     verification = { status: "error", reason: jsonLogError(error).message, metrics: null };
   }
-  return { exported, verification };
+  return { exported, verification, artifactPath };
 }
 
 async function featureIdentity(client, settings) {
@@ -517,7 +530,8 @@ async function runCandidate({ engine, task, attempt, settings, provider, binarie
   if ((await readdir(sessionDir)).length) throw Object.assign(new Error("new attempt directory was not empty"), { code: "DIR_NOT_EMPTY" });
   const localSettings = { ...settings, sessionDir };
   const seed = task.edit ? EDIT_SEEDS[task.id] : undefined;
-  const systemPrompt = seed ? `${SYSTEM_PROMPT} The session already contains the starting part. Inspect it and edit it while preserving its other features.` : SYSTEM_PROMPT;
+  const systemPrompt = task.export ? EXPORT_PROMPT : seed
+    ? `${SYSTEM_PROMPT} The session already contains the starting part. Inspect it and edit it while preserving its other features.` : SYSTEM_PROMPT;
   const common = { systemPrompt, prompt: task.prompt, temperature: 0, iterations: settings.iterations, maxTokensPerTurn: settings.maxTokens };
   const assertions = taskAssertions(task);
   const configuration = {
@@ -578,12 +592,31 @@ async function runCandidate({ engine, task, attempt, settings, provider, binarie
   const seedDatum = seeded?.verification.metrics?.plateBores?.datumMm;
   const additionalChecks = (seed?.extraFinalChecks ?? []).map((check) =>
     check.kind === "holeCount" && seedDatum ? { ...check, datumMm: seedDatum } : check);
-  const finalChecks = task.edit ? [...task.edit.expect, ...additionalChecks] : task.checks;
+  const finalChecks = task.edit ? [...task.edit.expect, ...additionalChecks] : task.checks.filter((check) => check.kind !== "exportRoundTrip");
   const finalAssertions = task.edit ? { edit: assertions.edit, editAppliesToResult: seeded?.verification.status === "pass" } : assertions;
-  const { exported: harnessExport, verification } = await exportAndVerify(client, engine, localSettings, task.id, finalChecks, finalAssertions, "export");
+  const { exported: harnessExport, verification, artifactPath } = await exportAndVerify(client, engine, localSettings, task.id, finalChecks, finalAssertions, "export");
   if (client) await client.close().catch(() => {});
   if (server) stderrByteCount = server.stderrBytes();
-  const requirements = checkRequirements(task, verification, editCheck);
+  let nativeExport;
+  if (task.export) {
+    const outcome = agent.nativeArtifact;
+    if (!outcome) {
+      nativeExport = UNMEASURED_AGENT_STATUSES.has(agent.status)
+        ? { status: "unverified", reason: "The agent run was unavailable." }
+        : { status: "fail", reason: "The requested format was not exported by the agent." };
+    } else if (artifactPath) {
+      try {
+        nativeExport = await runVerifier(settings, outcome.file, task.id,
+          ["--native-format", task.export.format, "--compare-step", artifactPath]);
+        nativeExport.toolCall = outcome.toolCall;
+      } catch (error) {
+        nativeExport = { status: "error", reason: jsonLogError(error).message };
+      }
+    } else {
+      nativeExport = { status: "unverified", reason: "The final independent STEP reference is unavailable." };
+    }
+  }
+  const requirements = checkRequirements(task, verification, editCheck, nativeExport);
   const scores = candidateScores(agent, verification, requirements);
   const modelling = calls.filter((call) => call.name === (engine === "kreoda" ? "model" : "eval") && call.mcpMs !== null);
   const firstError = calls.findIndex((call) => call.isError);
@@ -600,7 +633,7 @@ async function runCandidate({ engine, task, attempt, settings, provider, binarie
   const candidateResult = {
     schema: "paired-cad-result/v1", engine, taskId: task.id, attempt,
     agent: { status: agent.status, error: agent.error, finalEmitted: agent.finalEmitted, toolCalls: agent.toolCalls, elapsedMs: agent.elapsedMs, usage: agent.usage },
-    seeded, harnessExport, independentGeometry: verification, requirements, scores, timing, recovery,
+    seeded, harnessExport, independentGeometry: verification, nativeExport, requirements, scores, timing, recovery,
     provenance: { configuration: "config.json", trace: "trace.json" },
     mcpServerStderrBytes: stderrByteCount,
   };
@@ -608,7 +641,7 @@ async function runCandidate({ engine, task, attempt, settings, provider, binarie
     schema: "paired-cad-trace/v1", engine, task: { id: task.id, title: task.title }, attempt,
     common, assertions, model: provider.model, status: agent.status, error: agent.error,
     finalEmitted: agent.finalEmitted, toolCalls: agent.toolCalls, elapsedMs: agent.elapsedMs, usage: agent.usage,
-    turns: agent.turns, toolSchemas: agent.toolSchema, llmToolSchema: agent.llmToolSchema, seeded, harnessExport, independentGeometry: verification, requirements, scores, timing, recovery,
+    turns: agent.turns, toolSchemas: agent.toolSchema, llmToolSchema: agent.llmToolSchema, seeded, harnessExport, independentGeometry: verification, nativeExport, requirements, scores, timing, recovery,
   };
   await writeJson(join(candidateDir, "config.json"), configuration);
   await writeJson(join(candidateDir, "trace.json"), trace);
