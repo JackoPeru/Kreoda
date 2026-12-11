@@ -1,52 +1,124 @@
-(* KML 1 formal grammar — ISO/IEC 14977 EBNF.
-   Whitespace and comments (# ... or // ...) are ignored between tokens.
-   Newlines terminate statements unless the next token is '|>'. *)
+(* KML 1 constrained-output subset — ISO/IEC 14977 EBNF.
 
-program        = [ header ] , [ units ] , { statement } , EOF ;
-header         = "kml" , integer ;
-units          = "units" , "(" , ( "mm" | "cm" | "m" | "in" ) , ")" ;
-statement      = assignment | set | assert | export | render | print
-               | block_fn | block_for | block_if | return ;
-assignment     = identifier , "=" , newline* , expression ;
-set            = "set" , identifier , ".", identifier , "=" , expression ;
-assert         = "assert" , expression , [ "," , string ] ;
-export         = "export" , "(" , expression , "," , string ,
-                 { "," , identifier , "=" , expression } , ")" ;
-render         = "render" , "(" , expression ,
-                 { "," , identifier , "=" , expression } , ")" ;
-print          = "print" , "(" , expression , ")" ;
-return         = "return" , expression ;
-block_fn       = "fn" , identifier , "(" , [ params ] , ")" , block ;
-params         = param , { "," , param } ;
-param          = identifier , [ "=" , expression ] ;
-block_for      = "for" , identifier , "in" , expression , ".." , expression , block ;
-block_if       = "if" , expression , block , [ "else" , block ] ;
-block          = "{" , { statement } , "}" ;
+   Spaces/tabs may separate tokens; hspace1 marks locations requiring one.
+   Newlines are retained. They separate top-level/block statements and are
+   accepted inside calls, arrays, and objects; after assignment, binary, and
+   pipe operators; and before a PIPE continuation only where shown below.
+   Comments (#... and //...) are skipped by the lexer; their terminating
+   newline remains a token.
 
-expression     = pipeline ;
-pipeline       = binary , { "|>" , newline* , operation } ;
-operation      = identifier , "(" , [ arguments ] , ")" , [ "@" , identifier ] ;
-binary         = unary , { binop , unary } ;
-binop          = "+" | "-" | "*" | "/" | "%" | "==" | "!="
-               | "<" | "<=" | ">" | ">=" | "and" | "or" ;
-unary          = [ "-" | "+" | "not" ] , postfix ;
-postfix        = primary , { "." , identifier | "[" , expression , "]" } ;
-primary        = number | string | boolean | identifier
-               | "(" , expression , [ "," , expression , { "," , expression } ] , ")"
-               | "[" , [ expression , { "," , expression } ] , "]"
-               | "{" , [ objentry , { "," , objentry } ] , "}" ;
-objentry       = ( identifier | string ) , ":" , expression ;
-arguments      = argument , { "," , argument } ;
-argument       = expression | identifier , "=" , expression ;
+   Deliberate subset limits:
+   - At most one KML 1 header, then at most one units(...) statement, both
+     before the body. The parser accepts them elsewhere and more than once.
+   - Statements in this generated subset use newlines as separators. The
+     parser also accepts semicolons and some adjacent same-line statements.
+   - Qualified calls are limited to faces.* and edges.* selectors. The parser
+     can form other dotted calls, but they are not public KML operations.
+   - and, or, and unary not require separating spaces in this subset.
+   - identifier gives the character shape; keyword spellings remain reserved
+     by the lexer and are not valid names.
+   - This is syntactic only. The compiler/runtime remain authoritative for
+     identifiers, operation names, arguments, selectors, and semantic
+     constraints.
+*)
 
-number         = digit , { digit } , [ "." , digit , { digit } ] , [ unit ] ;
-unit           = "mm" | "cm" | "m" | "in" | "deg" | "rad" ;
-integer        = digit , { digit } ;
-string         = '"' , { escaped_char | ? any character except '"' and newline ? } , '"' ;
-escaped_char   = "\" , ( 'n' | 't' | 'r' | '\' | '"' | "'" ) ;
-identifier     = ( letter | "_" ) , { letter | digit | "_" } ;
-boolean        = "true" | "false" ;
-newline        = ? U+000A ? ;
-digit          = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
-letter         = ? A-Z or a-z ? ;
-EOF            = ? end of input ? ;
+program          = { line_end } , [ header ] , { line_end } ,
+                   [ units ] , { line_end } ,
+                   [ statement , { line_separators , statement } ,
+                     { line_end } ] , [ comment ] ;
+header           = "kml" , hspace1 , "1" ;
+units            = "units" , "(" , base_unit , ")" ;
+base_unit        = "mm" | "cm" | "m" | "in" ;
+
+line_end         = [ comment ] , newline ;
+line_separators  = line_end , { line_end } ;
+line_gap         = { [ comment ] , newline } ;
+line_breaks      = [ comment ] , newline ;
+
+statement        = assignment | set | assertion | export | render | print
+                 | bare_call | fn | loop | conditional | return ;
+assignment       = identifier , "=" , line_gap , expression ;
+set              = "set" , hspace1 , identifier , "." , identifier ,
+                   "=" , expression ;
+assertion        = "assert" , hspace1 , expression ,
+                   [ "," , string ] ;
+export           = "export" , "(" , expression , "," , string ,
+                   { "," , identifier , "=" , expression } , ")" ;
+render           = "render" , "(" , expression ,
+                   { "," , identifier , "=" , expression } , ")" ;
+print            = "print" , "(" , expression , ")" ;
+bare_call        = direct_call ;
+return           = "return" , hspace1 , expression ;
+fn               = "fn" , hspace1 , identifier , "(" , [ parameters ] , ")"
+                   , block ;
+parameters       = parameter , { "," , parameter } ;
+parameter        = identifier , [ "=" , expression ] ;
+loop             = "for" , hspace1 , identifier , hspace1 , "in" ,
+                   hspace1 , expression , ".." , expression , block ;
+conditional      = "if" , hspace1 , expression , block ,
+                   [ "else" , block ] ;
+block            = "{" , { line_end } ,
+                   [ statement , { line_separators , statement } ,
+                     { line_end } ] , "}" ;
+
+expression       = pipeline ;
+pipeline         = or_expression , { pipe_tail } ;
+pipe_tail        = "|>" , line_gap , operation
+                 | line_breaks , "|>" , line_gap , operation ;
+operation        = identifier , "(" , argument_list , ")" ,
+                   [ "@" , identifier ] ;
+
+or_expression    = and_expression ,
+                   { hspace1 , "or" , hspace1 , line_gap , and_expression } ;
+and_expression   = comparison ,
+                   { hspace1 , "and" , hspace1 , line_gap , comparison } ;
+comparison       = sum , { compare_operator , line_gap , sum } ;
+sum              = product , { add_operator , line_gap , product } ;
+product          = unary , { multiply_operator , line_gap , unary } ;
+compare_operator = "==" | "!=" | "<=" | ">=" | "<" | ">" ;
+add_operator     = "+" | "-" ;
+multiply_operator = "*" | "/" | "%" ;
+unary            = ("-" | "+") , unary
+                 | "not" , hspace1 , unary
+                 | postfix ;
+postfix          = primary , { "." , identifier
+                              | "[" , expression , "]" } ;
+primary          = direct_call | selector_call | number | string | boolean
+                 | identifier | parenthesized | array | object ;
+direct_call      = identifier , "(" , argument_list , ")" ,
+                   [ "@" , identifier ] ;
+selector_call    = selector_family , "." , identifier ,
+                   { "." , identifier } , "(" , argument_list , ")" ;
+selector_family  = "faces" | "edges" ;
+argument_list    = line_gap ,
+                   [ argument , { line_gap , "," , line_gap , argument } ] ,
+                   line_gap ;
+argument         = named_argument | expression ;
+named_argument   = identifier , "=" , expression ;
+parenthesized    = "(" , expression ,
+                   [ "," , expression , { "," , expression } ] , ")" ;
+array            = "[" , line_gap ,
+                   [ expression , { line_gap , "," , line_gap , expression } ] ,
+                   line_gap , "]" ;
+object           = "{" , line_gap ,
+                   [ object_entry ,
+                     { line_gap , "," , line_gap , object_entry } ] ,
+                   line_gap , "}" ;
+object_entry     = ( identifier | string ) , ":" , expression ;
+
+number           = digit , { digit } , [ "." , { digit } ] , [ unit ] ;
+unit             = "mm" | "cm" | "m" | "in" | "deg" | "rad" ;
+boolean          = "true" | "false" ;
+string           = double_string | single_string ;
+double_string    = '"' , { double_char | escaped_char } , '"' ;
+single_string    = "'" , { single_char | escaped_char } , "'" ;
+double_char      = ? any character except double quote, backslash, newline ? ;
+single_char      = ? any character except single quote, backslash, newline ? ;
+escaped_char     = "\\" , ? any character except newline ? ;
+identifier       = ( letter | "_" ) , { letter | digit | "_" } ;
+comment          = ( "#" | "//" ) ,
+                   { ? any character except newline ? } ;
+hspace1          = ? one or more spaces or tabs ? ;
+newline          = ? U+000A ? ;
+digit            = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
+letter           = ? A-Z or a-z ? ;

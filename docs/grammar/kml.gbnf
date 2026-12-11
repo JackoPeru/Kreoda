@@ -1,53 +1,74 @@
-# KML 1 GBNF for llama.cpp / compatible constrained-decoding runtimes.
-# It is intentionally permissive about named arguments and operations so new
-# core operations can be added without regenerating the grammar; the KML
-# validator is the authoritative gate.
+# KML 1 constrained-output grammar for llama.cpp GBNF.
+#
+# Deliberate subset limits:
+# - Optional single kml 1 header, then optional single units(...), before body.
+#   Parser accepts these elsewhere/repeated.
+# - Statements require newline separation; parser also accepts semicolons and
+#   some adjacent same-line statements.
+# - Dotted calls are limited to faces.* and edges.* selectors. holes(...) and
+#   other direct calls remain available; arbitrary dotted calls are omitted.
+# - and/or/not use separating spaces to preserve lexer keyword boundaries.
+# - ident regex admits reserved words because GBNF has no negative lookahead.
+#   Parser/compiler/runtime remain final syntax and semantic gate.
+# - Operation names, argument names, selector terms, and value constraints stay
+#   open to the parser/compiler; this grammar constrains KML shape, not semantics.
 
-root ::= ws header? ws units? ws (statement ws)*
+root ::= line-end* header? line-end* units? line-end* (statement (line-end+ statement)* line-end*)? hspace comment?
 
-header ::= "kml" ws int
-units ::= "units(" ws ("mm" | "cm" | "m" | "in") ws ")"
+header ::= "kml" hspace1 "1"
+units ::= "units" hspace? "(" hspace? base-unit hspace? ")"
+base-unit ::= "mm" | "cm" | "m" | "in"
 
-statement ::= assignment | set | assertion | export | render | print | fn | loop | conditional | return
-assignment ::= ident ws "=" ws nl* expr
-set ::= "set" ws ident "." ident ws "=" ws expr
-assertion ::= "assert" ws expr (ws "," ws string)?
-export ::= "export(" ws expr ws "," ws string (ws "," ws ident ws "=" ws expr)* ws ")"
-render ::= "render(" ws expr (ws "," ws ident ws "=" ws expr)* ws ")"
-print ::= "print(" ws expr ws ")"
-return ::= "return" ws expr
-fn ::= "fn" ws ident "(" ws (param (ws "," ws param)*)? ws ")" ws block
-param ::= ident (ws "=" ws expr)?
-loop ::= "for" ws ident ws "in" ws expr ".." expr ws block
-conditional ::= "if" ws expr ws block (ws "else" ws block)?
-block ::= "{" ws (statement ws)* "}"
+statement ::= assignment | set | assertion | export | render | print | bare-call | fn | loop | conditional | return
+assignment ::= ident hspace "=" line-gap expr
+set ::= "set" hspace1 ident hspace "." hspace ident hspace "=" hspace expr
+assertion ::= "assert" hspace1 expr (hspace "," hspace string)?
+export ::= "export" hspace? "(" hspace? expr hspace "," hspace string (hspace "," hspace ident hspace "=" hspace expr)* hspace? ")"
+render ::= "render" hspace? "(" hspace? expr (hspace "," hspace ident hspace "=" hspace expr)* hspace? ")"
+print ::= "print" hspace? "(" hspace? expr hspace? ")"
+return ::= "return" hspace1 expr
+bare-call ::= direct-call
+fn ::= "fn" hspace1 ident hspace? "(" hspace? (param (hspace "," hspace param)*)? hspace? ")" hspace? block
+param ::= ident (hspace "=" hspace expr)?
+loop ::= "for" hspace1 ident hspace1 "in" hspace1 expr hspace ".." hspace expr hspace? block
+conditional ::= "if" hspace1 expr hspace? block (hspace? "else" hspace? block)?
+block ::= "{" hspace line-end* (statement (line-end+ statement)* line-end*)? hspace "}"
 
-expr ::= pipe
-pipe ::= binary (ws "|>" ws nl* operation)*
-operation ::= ident "(" ws (argument (ws "," ws argument)*)? ws ")" (ws "@" ident)?
-argument ::= expr | ident ws "=" ws expr
-binary ::= unary (ws op ws unary)*
-op ::= "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | "<=" | ">" | ">=" | "and" | "or"
-unary ::= ("-" | "+" | "not")? postfix
-postfix ::= primary (("." ident) | ("[" expr "]"))*
-primary ::= number | string | boolean | ident | tuple | array | object | "(" expr ")"
-tuple ::= "(" expr "," expr ("," expr)* ")"
-array ::= "[" ws (expr (ws "," ws expr)*)? ws "]"
-object ::= "{" ws (objentry (ws "," ws objentry)*)? ws "}"
-objentry ::= (ident | string) ws ":" ws expr
+expr ::= pipeline
+pipeline ::= or-expr (pipe-prefix line-gap operation)*
+pipe-prefix ::= hspace "|>" | hspace comment? "\n" hspace "|>"
+operation ::= ident hspace? "(" argument-list ")" (hspace? "@" hspace? ident)?
+or-expr ::= and-expr (hspace1 "or" hspace1 line-gap and-expr)*
+and-expr ::= comparison (hspace1 "and" hspace1 line-gap comparison)*
+comparison ::= sum (hspace compare-op line-gap sum)*
+compare-op ::= "==" | "!=" | "<=" | ">=" | "<" | ">"
+sum ::= product (hspace add-op line-gap product)*
+add-op ::= "+" | "-"
+product ::= unary (hspace multiply-op line-gap unary)*
+multiply-op ::= "*" | "/" | "%"
+unary ::= ("-" | "+") hspace unary | "not" hspace1 unary | postfix
+postfix ::= primary (hspace "." hspace ident | hspace "[" hspace expr hspace "]")*
+primary ::= direct-call | selector-call | number | string | boolean | ident | parenthesized | array | object
+direct-call ::= ident hspace? "(" argument-list ")" (hspace? "@" hspace? ident)?
+selector-call ::= selector-root (hspace "." hspace ident)+ hspace? "(" argument-list ")"
+selector-root ::= "faces" | "edges"
+argument-list ::= line-gap (argument (line-gap "," line-gap argument)*)? line-gap
+argument ::= named-argument | expr
+named-argument ::= ident hspace "=" hspace expr
+parenthesized ::= "(" hspace? expr (hspace "," hspace expr (hspace "," hspace expr)*)? hspace? ")"
+array ::= "[" line-gap (expr (line-gap "," line-gap expr)*)? line-gap "]"
+object ::= "{" line-gap (object-entry (line-gap "," line-gap object-entry)*)? line-gap "}"
+object-entry ::= (ident | string) hspace ":" hspace expr
 
-selector ::= ("faces" | "edges" | "holes") ("." ident ("(" selectorargs ")")?)+
-selectorargs ::= selectorarg ("," selectorarg)*
-selectorarg ::= expr | ident "=" expr
-
-number ::= sign? digit+ ("." digit+)? unit?
+number ::= digit+ ("." digit*)? unit?
 unit ::= "mm" | "cm" | "m" | "in" | "deg" | "rad"
-int ::= digit+
-ident ::= [A-Za-z_] [A-Za-z0-9_]*
-string ::= "\"" ([^"\\\n] | "\\" .)* "\""
 boolean ::= "true" | "false"
-sign ::= "-" | "+"
+string ::= "\"" ([^"\\\n] | "\\" [^\n])* "\"" | "'" ([^'\\\n] | "\\" [^\n])* "'"
+ident ::= [A-Za-z_] [A-Za-z0-9_]*
 digit ::= [0-9]
-nl ::= "\n"
-ws ::= ([ \t\r\n] | comment)*
+
+line-end ::= hspace comment? "\n" hspace
+line-gap ::= (hspace comment? "\n")* hspace
 comment ::= ("#" | "//") [^\n]*
+hspace ::= [ \t\r]*
+hspace1 ::= [ \t\r]+
