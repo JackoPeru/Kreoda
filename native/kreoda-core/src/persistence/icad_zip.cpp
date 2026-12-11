@@ -19,6 +19,16 @@ namespace {
 constexpr uint64_t kMaxIcadManifestBytes = 128ULL * 1024 * 1024;
 constexpr uint64_t kMaxIcadXbfBytes = 512ULL * 1024 * 1024;
 
+FILE* openBinaryFile(const std::string& path, const char* mode) {
+  FILE* f = nullptr;
+#ifdef _WIN32
+  if (fopen_s(&f, path.c_str(), mode) != 0) return nullptr;
+#else
+  f = fopen(path.c_str(), mode);
+#endif
+  return f;
+}
+
 bool writeEntry(zipFile zf, const char* name, const std::string& content,
                 std::string* error) {
   const uint64_t limit = std::string(name) == "manifest.json"
@@ -50,8 +60,8 @@ bool writeEntry(zipFile zf, const char* name, const std::string& content,
 
 bool readFileBytes(const std::string& path, std::string* out,
                    std::string* error) {
-  FILE* f = nullptr;
-  if (fopen_s(&f, path.c_str(), "rb") != 0 || !f) {
+  FILE* f = openBinaryFile(path, "rb");
+  if (!f) {
     if (error) *error = "cannot read " + path;
     return false;
   }
@@ -177,8 +187,8 @@ bool ReadIcad(const std::string& icadPath, const std::string& outDir,
   }
   const std::string xbfPath = (outDir.empty() ? std::string(".") : outDir) +
                               "/document.xbf";
-  FILE* f = nullptr;
-  if (fopen_s(&f, xbfPath.c_str(), "wb") != 0 || !f) {
+  FILE* f = openBinaryFile(xbfPath, "wb");
+  if (!f) {
     if (error) *error = "cannot write " + xbfPath;
     return false;
   }

@@ -396,7 +396,9 @@ test("native section reveals blind-hole wall without changing CAD, IDs, B-Rep or
     expect(cutGeometry!.nativeFace?.triangleCount).toBeGreaterThan(0);
     expect(cutGeometry!.nativeFace!.zBoundsMm[0]).toBeLessThan(10);
     expect(cutGeometry!.nativeFace!.zBoundsMm[1]).toBeGreaterThan(10);
-    expect(cutGeometry!.nativeFace!.windingOpposedTriangles).toBeGreaterThan(0);
+    expect(cutGeometry!.nativeFace!.windingOpposedTriangles).toBe(0);
+    expect(cutGeometry!.frontSideWallHits).toBeGreaterThan(0);
+    expect(cutGeometry!.frontSideUnoccludedWallHits).toBeGreaterThan(0);
     expect(cutGeometry!.doubleSideWallHits).toBeGreaterThan(cutGeometry!.frontSideWallHits);
     expect(cutGeometry!.productionWallHits).toBeGreaterThan(0);
     expect(cutGeometry!.nativeMaterialSides).toEqual(["double", "double", "double", "double"]);
