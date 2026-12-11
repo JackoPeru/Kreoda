@@ -50,7 +50,9 @@ A claim is listed as PASS only with a command/run in this session.
 - The Windows headless bundle at `7f752aa` ran from a separate working
   directory with the bundled core. It evaluated a 10 × 20 × 30 mm box,
   asserted 6000 mm³, reopened the resulting ICAD and validated it.
-  [Linux packaging workflow](https://github.com/JackoPeru/Kreoda/actions/runs/48871077937)
+  Ubuntu 24.04 CI also passed relocation, evaluation and validation without
+  either display variable, then uploaded the Linux x64 package.
+  [Workflow and artifact](https://github.com/JackoPeru/Kreoda/actions/runs/48871077937)
 - Windows Agent finished 65/65 with the real core and a temporary directory
   reached through a junction at `5ad6c9b`. This covers the failure reproduced
   on hosted Windows where the temp root used a DOS short path.
@@ -59,6 +61,18 @@ A claim is listed as PASS only with a command/run in this session.
   distinguished contact, positive gap and volumetric overlap. Its shell
   section checks at `21b6a0a` accepted the exact and faceted open-shell
   fixtures and the X49 shell, and rejected a closed top and incorrect walls.
+- At `3619153`, five scripted incremental tasks passed independent geometry
+  checks from the initial and final STEP files on both engines. Kreoda
+  preserved native feature identity in all five edits.
+- At `592e5b3`, FreeCAD reopened the actual requested STL, 3MF and GLB
+  artifacts on both engines. It found cylinders and planes in the tested
+  Kreoda STEP, and only planes in the tested Forma STEP. Seven of the eight
+  scripted export candidates met the requested format requirements.
+- A repackaged Windows runtime with the MCP inspection response correction
+  at `fa55d14` passed 65/65 Agent tests against real OCCT and the separate
+  working-directory smoke. Its Bambu X1C/PLA check accepted the 2 mm shell
+  and reported `PRINT_WALL_TOO_THIN` for the 0.25 mm shell.
+  [Ubuntu workflow for that commit](https://github.com/JackoPeru/Kreoda/actions/runs/48873916727)
 
 ## Verified software gates
 
@@ -89,14 +103,14 @@ A claim is listed as PASS only with a command/run in this session.
 
 | # | Gate | Why blocked | Consequence |
 |---|---|---|---|
-| 18 | Live autonomous agent benchmark | Flash Next exercised on a single paired task. Both engines received HTTP 429 before any tool call in the latest Dec 11 paired retry. | Full suite success rates are unmeasured |
-| 19 | Ubuntu Server headless run | Ubuntu 24.04 without display, real OCCT, agent tests and kernel holdout at `5f294e15` | PASS for the tested commit |
+| 18 | Live autonomous agent benchmark | Flash Next exercised on a single paired task. Both advertised Flash Next aliases returned HTTP 429 before any tool call on Dec 11 paired retries. | Full suite success rates are unmeasured |
+| 19 | Ubuntu Server headless run | Ubuntu 24.04 without display, real OCCT, agent tests, kernel holdouts and portable-package execution | PASS for the tested commits |
 | 20 | External GUI MCP clients (Claude Code/Desktop, Codex, Hermes live) | Official MCP SDK negotiated stdio and verified a real model | Application-specific acceptance remains open |
 | 21 | Live Desktop/Quest co-editing with headless MCP | Authenticated relay shared one real Desktop document with MCP and an independent WebSocket peer | Desktop co-edit verified. Quest execution is open. |
 | 22 | Real helical threads | Native swept helical B-Rep (`thread`) with ISO metric basic-profile geometry, ISO-derived flats and depths and a crest-advance section test; external/internal square-thread helpers; 60-degree flank regression test passes; tolerance classes/rounded roots not modeled | **PASS (basic profile)** |
 | 23 | Full KML coverage of surface loft/sweep/offset/trim/extend | All native surface commands lowered in KML; dedicated end-to-end tests cover loft, sweep, offset, trim, extend, extrude/thicken and sew (open + solid modes) | PASS |
 | 24 | Physical Desktop/Quest interaction | Hidden Desktop E2E passed. The headset was unavailable to ADB during this run. | Physical headset acceptance is open. |
-| 25 | Forma same-model head-to-head | Paired single-task pilot with independently verified geometry. The harness additionally verified two scripted candidates and reported HTTP 429 as unmeasured in the live retry. | Full matched suite pending. [Pilot](benchmarks/paired-pilot-2026-12-05.json) |
+| 25 | Forma same-model head-to-head | Paired single-task pilot with independently verified geometry. Scripted acceptance now covers recovery, edited geometry and export round trips. | Full matched suite, CAD process peak RAM and slicer benchmarking remain open. [Pilot](benchmarks/paired-pilot-2026-12-05.json) |
 
 ## Verdict
 
