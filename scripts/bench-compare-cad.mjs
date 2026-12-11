@@ -406,7 +406,7 @@ function checkRequirements(task, verification) {
   return req;
 }
 
-const GEOMETRY_CHECK_KINDS = new Set(["geometry", "bbox", "volume", "volumeRel", "valid", "bodies", "clearance", "noInterference", "thickness"]);
+const GEOMETRY_CHECK_KINDS = new Set(["geometry", "bbox", "volume", "volumeRel", "valid", "bodies", "clearance", "noInterference", "thickness", "holeCount", "holeDiameter"]);
 const UNMEASURED_AGENT_STATUSES = new Set(["mcp_error", "mcp_timeout", "provider_error", "timeout"]);
 
 function scoreChecks(checks) {

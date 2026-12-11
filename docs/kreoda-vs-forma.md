@@ -118,6 +118,10 @@ fixture on both engines. In its latest live retry, the same Flash Next
 endpoint returned HTTP 429 to both engines before their first tool call.
 Those candidates remain unmeasured. FreeCAD now measures assembly gap and
 interference, and sampled wall and floor dimensions for specified open shells.
+Independent analytic references report volumetric IoU and symmetric-difference
+volume for eight primitive and plate fixtures after centre alignment. Four
+plate fixtures also use three STEP cross-sections and full-height probes at
+the requested bore centres. The reported diameters come from section areas.
 
 Overall mission status remains **NO-GO**. Full-suite matched comparisons,
 Codex/Claude/Hermes application acceptance, and physical Quest acceptance

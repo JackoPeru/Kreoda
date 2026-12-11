@@ -13,20 +13,20 @@ from bench_step_assembly import measure_assembly
 # specify an upright, open shell, so wall and base sections can be compared.
 RECTANGULAR_SHELLS = {"C09-enclosure", "C10-tray", "I37-wall-edit", "X49-enclosure"}
 ROUND_SHELLS = {"C11-cup", "C15-planter"}
+PLATES = {
+    "P01-box": (100, 50, 20, []),
+    "P05-hole": (60, 40, 20, [(0, 0, 8)]),
+    "P06-fourholes": (100, 60, 20, [(x, y, 4) for x in (-40, 40) for y in (-20, 20)]),
+    "P47-grid": (80, 80, 5, [(x, y, 6) for x in (-20, 0, 20) for y in (-20, 0, 20)]),
+    "P48-fancover": (120, 120, 5, [(0, 0, 100)] + [(x, y, 4) for x in (-55, 55) for y in (-55, 55)]),
+}
 
 
 def compare_reference(part, vector, shape, task_id):
     """Measure overlap with analytic fixtures derived from the shared prompts."""
     origin = shape.BoundBox.Center
-    plates = {
-        "P01-box": (100, 50, 20, []),
-        "P05-hole": (60, 40, 20, [(0, 0, 8)]),
-        "P06-fourholes": (100, 60, 20, [(x, y, 4) for x in (-40, 40) for y in (-20, 20)]),
-        "P47-grid": (80, 80, 5, [(x, y, 6) for x in (-20, 0, 20) for y in (-20, 0, 20)]),
-        "P48-fancover": (120, 120, 5, [(0, 0, 100)] + [(x, y, 4) for x in (-55, 55) for y in (-55, 55)]),
-    }
-    if task_id in plates:
-        width, depth, height, holes = plates[task_id]
+    if task_id in PLATES:
+        width, depth, height, holes = PLATES[task_id]
         base = origin + vector(-width / 2, -depth / 2, -height / 2)
         reference = part.makeBox(width, depth, height, base)
         if holes:
@@ -66,6 +66,56 @@ def compare_reference(part, vector, shape, task_id):
     except Exception as error:
         measurement.update({"status": "unverified", "reason": f"FreeCAD overlap calculation failed ({type(error).__name__})."})
     return measurement
+
+
+def measure_plate_bores(part, vector, solid, holes):
+    box = solid.BoundBox
+    origin = box.Center
+    counts = []
+    probes = []
+    samples = [[] for _ in holes]
+    for level in (0.25, 0.50, 0.75):
+        loops = solid.slice(vector(0, 0, 1), box.ZMin + box.ZLength * level)
+        if not loops or any(not loop.isClosed() for loop in loops):
+            return None
+        faces = sorted((part.Face(loop) for loop in loops), key=lambda face: face.Area, reverse=True)
+        inner = faces[1:]
+        counts.append(len(inner))
+        for index, (x, y, _) in enumerate(holes):
+            nearby = [face for face in inner if math.hypot(
+                face.CenterOfMass.x - origin.x - x, face.CenterOfMass.y - origin.y - y
+            ) <= 0.1]
+            diameter = 2 * math.sqrt(nearby[0].Area / math.pi) if len(nearby) == 1 else None
+            samples[index].append(diameter)
+    for x, y, diameter in holes:
+        base = vector(origin.x + x, origin.y + y, box.ZMin - 1)
+        gauge = part.makeCylinder(diameter / 2 - 0.1, box.ZLength + 2, base)
+        probes.append(solid.common(gauge).Volume)
+    return {
+        "sectionHoleCounts": counts,
+        "bores": [{"offsetMm": [x, y], "expectedDiameterMm": diameter,
+                   "equivalentDiametersMm": sample, "throughProbeOverlapMm3": probe}
+                  for (x, y, diameter), sample, probe in zip(holes, samples, probes)],
+    }
+
+
+def plate_bore_check(kind, index, expected, tolerance, measurement):
+    name = f"{kind}:{index}"
+    if measurement is None or number(expected) is None:
+        return check_row(name, kind, "unverified", expected, reason="This fixture has no independent through-bore section measurement.")
+    bores = measurement["bores"]
+    tolerance = 0.1 if tolerance is None else tolerance
+    consistent_count = all(count == len(bores) for count in measurement["sectionHoleCounts"])
+    fits = all(bore["throughProbeOverlapMm3"] <= 1e-6 and all(
+        diameter is not None and abs(diameter - bore["expectedDiameterMm"]) <= tolerance
+        for diameter in bore["equivalentDiametersMm"]
+    ) for bore in bores)
+    expected_pattern = len(bores) == expected if kind == "holeCount" else any(
+        abs(bore["expectedDiameterMm"] - expected) <= tolerance for bore in bores
+    )
+    return check_row(name, kind, "pass" if consistent_count and fits and expected_pattern else "fail",
+                     expected, measurement, diameterToleranceMm=tolerance, centreToleranceMm=0.1,
+                     basis="FreeCAD section loop areas and full-height clearance probes at the requested centres.")
 
 
 def shell_sections(part, vector, solid, rectangular):
@@ -175,6 +225,8 @@ def verify_check(check, index, metrics):
         return check_row(f"{kind}:{index}", kind, "pass" if ok else "fail", expected, actual, basis=metrics["bodyCountBasis"])
     if kind == "thickness":
         return shell_check(index, expected, tolerance, metrics.get("shellSections"))
+    if kind in ("holeCount", "holeDiameter"):
+        return plate_bore_check(kind, index, expected, tolerance, metrics.get("plateBores"))
     if kind in ("clearance", "noInterference"):
         assembly = metrics["assembly"]
         if kind == "noInterference":
@@ -188,8 +240,6 @@ def verify_check(check, index, metrics):
         status = "unverified" if not usable else "pass" if abs(actual - expected) <= tolerance else "fail"
         return check_row(f"{kind}:{index}", kind, status, expected, actual, reason=assembly.get("reason"), toleranceMm=tolerance)
     reasons = {
-        "holeCount": "STEP topology does not reliably identify intended holes.",
-        "holeDiameter": "STEP topology does not reliably identify intended hole features.",
         "exportRoundTrip": "The harness STEP export does not prove the requested native-format round trip.",
     }
     return check_row(f"{kind or 'unknown'}:{index}", kind or "unknown", "unverified", expected, reason=reasons.get(kind, "No independent FreeCAD check is implemented for this requirement."))
@@ -220,6 +270,25 @@ def verify_assertion(expression, phase, index, metrics, source_applies_to_result
         usable = actual is not None and expected is not None and tolerance is not None and tolerance >= 0
         ok = usable and abs(actual - expected) <= tolerance
         return check_row(name, "sourceAssertion", "pass" if ok else "fail" if usable else "unverified", expression, actual, reason="Checked from FreeCAD STEP extents.", toleranceMm=tolerance)
+    volume_near = re.fullmatch(rf"near\s*\(\s*volume\s*{identifier}\s*,\s*{literal}\s*,\s*{literal}\s*\)", text, re.I)
+    if volume_near:
+        expected, tolerance = map(number, volume_near.groups())
+        actual = metrics["volumeMm3"]
+        usable = actual is not None and expected is not None and tolerance is not None and tolerance >= 0
+        ok = usable and abs(actual - expected) <= tolerance
+        return check_row(name, "sourceAssertion", "pass" if ok else "fail" if usable else "unverified",
+                         expression, actual, reason="Checked from FreeCAD STEP volume.", toleranceMm3=tolerance)
+    hole_count = re.fullmatch(rf"hole_count\s*{identifier}\s*==\s*(\d+)", text, re.I)
+    hole_diameter = re.fullmatch(rf"diameter\s*\(\s*holes\(\s*d\s*=\s*{literal}\s*(?:mm)?\s*\)\s*\)\s*==\s*{literal}\s*(?:mm)?", text, re.I)
+    if hole_count or hole_diameter:
+        kind = "holeCount" if hole_count else "holeDiameter"
+        expected = number(hole_count.group(1) if hole_count else hole_diameter.group(2))
+        if hole_diameter and number(hole_diameter.group(1)) != expected:
+            return check_row(name, "sourceAssertion", "unverified", expression,
+                             reason="The diameter filter and assertion target differ.")
+        check = plate_bore_check(kind, index, expected, 0.01 if hole_diameter else 0.1, metrics.get("plateBores"))
+        return check_row(name, "sourceAssertion", check["status"], expression, check.get("actual"),
+                         reason=check.get("reason", check.get("basis")))
     volume = re.fullmatch(rf"volume\s*{identifier}\s*(==|>=|>|<=|<)\s*{literal}", text, re.I)
     if volume:
         operator, raw_expected = volume.groups()
@@ -275,6 +344,11 @@ def verify(path, task_id, checks, assertions):
         reference = compare_reference(Part, FreeCAD.Vector, solids[0], task_id)
         if reference:
             metrics["referenceOverlap"] = reference
+        if task_id in PLATES and PLATES[task_id][3]:
+            try:
+                metrics["plateBores"] = measure_plate_bores(Part, FreeCAD.Vector, solids[0].removeSplitter(), PLATES[task_id][3])
+            except Exception:
+                metrics["plateBores"] = None
     if any(check.get("kind") in ("clearance", "noInterference") for check in checks):
         metrics["assembly"] = measure_assembly(solids)
     if task_id in RECTANGULAR_SHELLS | ROUND_SHELLS and valid:
