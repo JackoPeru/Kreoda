@@ -127,6 +127,13 @@ setup separately from the model's calls. The traces time each MCP call and
 provider response. A scripted invalid-box fixture on each engine recorded
 one rejected tool call, a corrected invocation, valid independent geometry
 and FINAL.
+The five incremental tasks now begin from independently checked starting
+parts. A scripted run verified all ten initial and final geometries across
+the two engines. Kreoda preserved the five sets of native feature IDs and
+dependencies through incremental edits. Forma's exported geometry passed
+the same dimensional checks; parametric identity remains unmeasured.
+The width correction checks the holes against the starting datum so a
+change in the part's bounding-box centre cannot hide moved holes.
 
 Overall mission status remains **NO-GO**. Full-suite matched comparisons,
 Codex/Claude/Hermes application acceptance, and physical Quest acceptance

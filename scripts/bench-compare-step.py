@@ -68,9 +68,9 @@ def compare_reference(part, vector, shape, task_id):
     return measurement
 
 
-def measure_plate_bores(part, vector, solid, holes):
+def measure_plate_bores(part, vector, solid, holes, datum=None):
     box = solid.BoundBox
-    origin = box.Center
+    origin_x, origin_y = datum if datum is not None else (box.Center.x, box.Center.y)
     counts = []
     probes = []
     samples = [[] for _ in holes]
@@ -83,15 +83,16 @@ def measure_plate_bores(part, vector, solid, holes):
         counts.append(len(inner))
         for index, (x, y, _) in enumerate(holes):
             nearby = [face for face in inner if math.hypot(
-                face.CenterOfMass.x - origin.x - x, face.CenterOfMass.y - origin.y - y
+                face.CenterOfMass.x - origin_x - x, face.CenterOfMass.y - origin_y - y
             ) <= 0.1]
             diameter = 2 * math.sqrt(nearby[0].Area / math.pi) if len(nearby) == 1 else None
             samples[index].append(diameter)
     for x, y, diameter in holes:
-        base = vector(origin.x + x, origin.y + y, box.ZMin - 1)
+        base = vector(origin_x + x, origin_y + y, box.ZMin - 1)
         gauge = part.makeCylinder(diameter / 2 - 0.1, box.ZLength + 2, base)
         probes.append(solid.common(gauge).Volume)
     return {
+        "datumMm": [origin_x, origin_y],
         "sectionHoleCounts": counts,
         "bores": [{"offsetMm": [x, y], "expectedDiameterMm": diameter,
                    "equivalentDiametersMm": sample, "throughProbeOverlapMm3": probe}
@@ -245,12 +246,10 @@ def verify_check(check, index, metrics):
     return check_row(f"{kind or 'unknown'}:{index}", kind or "unknown", "unverified", expected, reason=reasons.get(kind, "No independent FreeCAD check is implemented for this requirement."))
 
 
-def verify_assertion(expression, phase, index, metrics, source_applies_to_result=True):
+def verify_assertion(expression, phase, index, metrics, applies_to_result=True):
     name = f"assertion:{phase}:{index}"
-    if phase == "source" and not source_applies_to_result:
-        return check_row(name, "sourceAssertion", "unverified", expression, reason="The original source fixture was not seeded; its preconditions do not describe the edited result.")
-    if phase == "edit":
-        return check_row(name, "sourceAssertion", "unverified", expression, reason="The shared incremental fixture was not seeded or edited.")
+    if not applies_to_result:
+        return check_row(name, "sourceAssertion", "unverified", expression, reason="This assertion does not apply to the exported state.")
     text = str(expression).strip()
     if metrics["solidCount"] != 1:
         return check_row(name, "sourceAssertion", "unverified", expression, reason="STEP import does not identify the source assertion's part.")
@@ -344,9 +343,17 @@ def verify(path, task_id, checks, assertions):
         reference = compare_reference(Part, FreeCAD.Vector, solids[0], task_id)
         if reference:
             metrics["referenceOverlap"] = reference
-        if task_id in PLATES and PLATES[task_id][3]:
+        bores = PLATES[task_id][3] if task_id in PLATES else []
+        if task_id in ("I36-hole-edit", "I39-hole-param"):
+            diameters = [number(check.get("value")) for check in checks if check.get("kind") == "holeDiameter"]
+            if len(diameters) == 1 and diameters[0] is not None and diameters[0] > 0.2:
+                bores = [(0, 0, diameters[0])]
+        if task_id == "I40-drift":
+            bores = [(-35, 0, 4), (35, 0, 4)]
+        datum = next((check["datumMm"] for check in checks if check.get("kind") == "holeCount" and "datumMm" in check), None)
+        if bores:
             try:
-                metrics["plateBores"] = measure_plate_bores(Part, FreeCAD.Vector, solids[0].removeSplitter(), PLATES[task_id][3])
+                metrics["plateBores"] = measure_plate_bores(Part, FreeCAD.Vector, solids[0].removeSplitter(), bores, datum)
             except Exception:
                 metrics["plateBores"] = None
     if any(check.get("kind") in ("clearance", "noInterference") for check in checks):
@@ -369,8 +376,8 @@ def verify(path, task_id, checks, assertions):
     assertion_rows = []
     for phase in ("source", "edit"):
         expressions = assertions.get(phase, []) if isinstance(assertions, dict) else []
-        source_applies = assertions.get("sourceAppliesToResult", True) if isinstance(assertions, dict) else True
-        assertion_rows.extend(verify_assertion(value, phase, index + 1, metrics, source_applies) for index, value in enumerate(expressions))
+        applies = assertions.get(f"{phase}AppliesToResult", phase == "source") if isinstance(assertions, dict) else False
+        assertion_rows.extend(verify_assertion(value, phase, index + 1, metrics, applies) for index, value in enumerate(expressions))
     all_rows = rows + assertion_rows
     status = "fail" if any(row["status"] == "fail" for row in all_rows) else "unverified" if any(row["status"] == "unverified" for row in all_rows) else "pass"
     return {
