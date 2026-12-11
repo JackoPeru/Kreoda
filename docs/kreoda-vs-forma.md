@@ -34,7 +34,7 @@ and measurements reproduced in this Windows audit.
 | Other interchange | ICAD, STEP, STL, 3MF, OBJ and glTF/GLB paths exist. | GLB, OBJ and STL import. GLB, STEP, 3MF, STL, OBJ, SVG and PNG export are exposed. |
 | Language and CLI | Original KML 1 with lexer, parser, validation and typed lowering. Headless kreoda CLI. | forma-lang provides Forma-Pipe and Forma-DSL. The Rust CLI supports eval, inspect, render and draw. |
 | MCP | Five official tools: model, inspect, transaction, export and spec. | Four core tools: eval, inspect, tx and export. Advanced language topics load through inspect on demand. |
-| Schema token evidence | 417 o200k_base tokens measured from SDK 1.32.2 listTools JSON.stringify output. The older 976 kreoda-proxy-v1 count is a separate proxy metric. | Source comments differ: forma-mcp says about 1,000 o200k tokens while forma-lang and gate_verify.py set an under-800 target. The Forma gate was not executed in this audit, so no measured Forma count is assigned. |
+| Schema token evidence | 417 o200k_base tokens measured from SDK 1.32.2 listTools JSON.stringify output. The older 976 kreoda-proxy-v1 count is a separate proxy metric. | 1,005 o200k_base tokens measured with the same SDK and serialization as Kreoda. The Forma gate uses its own measurement procedure. |
 | 3D printing | Kreoda print checks and export paths are part of the headless package. | forma-print is an implemented opt-in addon. It has nine mesh DFM checks, orientation scoring, per-face heatmaps, profiles, 3MF export, CLI, optional stdio MCP tools and dedicated tests. Its DFM and orientation results are mesh-based diagnostics, not physical print guarantees. |
 | Rendering | CPU PNG/SVG paths are available in the headless layer. | CPU PNG/SVG rendering is present in the Forma sources. |
 | Desktop/Quest collaboration | Live clients use the existing authenticated session bridge. The standalone MCP document is not a live co-edit session. | The audited Forma MCP is a standalone mesh scene. No Kreoda-compatible shared session adapter was verified. |
@@ -108,12 +108,12 @@ measured 417 tokens for Kreoda and 1,005 for Forma with the same o200k_base
 serialization. This measures schema size independently from model token use.
 [Paired traces and independent measurements](benchmarks/paired-pilot-2026-12-05.json)
 
-Full-suite matched agent results, a passing Ubuntu run, Codex/Claude/Hermes
-application acceptance, authenticated co-edit and physical headset acceptance
-remain open. The first Ubuntu run reached vcpkg and failed on gperf's missing
-autotools. The follow-up installs its required system packages.
-[Ubuntu failure evidence](https://github.com/JackoPeru/Kreoda/actions/runs/47524378697)
+Ubuntu 24.04 passed the no-display OCCT build, CTest, agent tests and kernel
+holdout at commit `5f294e15`. The follow-up corrected both the build
+prerequisites and binary file opening on POSIX.
+[Ubuntu run and evidence](https://github.com/JackoPeru/Kreoda/actions/runs/48798985093)
 
-Overall mission status: NO-GO. Local kernel, exchange and SDK measurements are
-reproducible, but transaction integrity, Linux CI, matched geometry and agent
-benchmarks, session relay and physical compatibility remain open.
+Overall mission status: **NO-GO**. Full-suite matched comparisons,
+transaction persistence, Codex/Claude/Hermes application acceptance,
+authenticated co-edit and physical headset acceptance remain open.
+[Acceptance gates](phase-17-acceptance-gates.md)

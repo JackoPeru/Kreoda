@@ -4,6 +4,23 @@ Date: 2026-12-05. Host: Windows 11 x64, OCCT 8.0.1, Node 26.12.1, .NET 10.0.404.
 Implementation commits: 399050c, 545be3c, 41c1354.
 A claim is listed as PASS only with a command/run in this session.
 
+## Follow-up — 2026-12-11
+
+- Ubuntu 24.04, commit `5f294e15`: real OCCT build and self-test, 456/456
+  native tests, 22/22 agent tests and 2/2 kernel holdout tasks. The workflow
+  recorded both display environment variables unset.
+  [Workflow and evidence artifact](https://github.com/JackoPeru/Kreoda/actions/runs/48798985093)
+- Windows, native source through `eb6d6f90`: OCCT self-test and 461/461 CTest
+  cases. This includes the expired transaction regression and the closed 3MF
+  and mirrored winding regressions. The tested core SHA-256 was
+  `180E5378070D334FFCCD7DC061C4EC198EA1F953A565505D4CDE51C8314693ED`.
+- With that Windows core, the kernel suite returned 50/50 and holdout 2/2.
+  An independent parse of E44's 3MF found zero inconsistent directed edges
+  using the stored indices, without welding. The signed volume was
+  11779.751922 mm³ versus the analytic 11780.972451 mm³ (0.01036% error).
+  An independent parse of E46's GLB found zero inconsistent directed edges
+  after exact-position welding and a signed volume of 5999.999598 mm³.
+
 ## Verified software gates
 
 | # | Gate | Evidence | Verdict |
@@ -34,7 +51,7 @@ A claim is listed as PASS only with a command/run in this session.
 | # | Gate | Why blocked | Consequence |
 |---|---|---|---|
 | 18 | Live autonomous agent benchmark | Flash Next exercised on a single paired task | Full suite success rates are unmeasured |
-| 19 | Ubuntu Server headless run | First hosted run reached vcpkg and failed on missing autotools prerequisites | Workflow and install guide now include the prerequisites. Passing hosted run pending |
+| 19 | Ubuntu Server headless run | Ubuntu 24.04 without display, real OCCT, agent tests and kernel holdout at `5f294e15` | PASS for the tested commit |
 | 20 | External GUI MCP clients (Claude Code/Desktop, Codex, Hermes live) | Official MCP SDK negotiated stdio and verified a real model | Application-specific acceptance remains open |
 | 21 | Live Desktop/Quest co-editing with headless MCP | Standalone server owns a different document by design; live bridge is the existing authenticated Hermes/session path | No simultaneous live-session claim |
 | 22 | Real helical threads | Native swept helical B-Rep (`thread`) with ISO metric basic-profile geometry, ISO-derived flats and depths and a crest-advance section test; external/internal square-thread helpers; 60-degree flank regression test passes; tolerance classes/rounded roots not modeled | **PASS (basic profile)** |
@@ -47,7 +64,7 @@ A claim is listed as PASS only with a command/run in this session.
 - **GO** for the implemented headless AI layer: KML, transacted B-Rep modelling,
   semantic inspection, deterministic validation, CPU rendering, independent
   export verification, print checks, MCP, CLI and a 50-task kernel benchmark.
-- **NO-GO for full mission acceptance**: gates 18-21 and 24-25 (live agent, Ubuntu, external clients, live
+- **NO-GO for full mission acceptance**: gates 18, 20–21 and 24–25 (live agent, external clients, live
   collaboration, physical hardware, Forma head-to-head) are not satisfied. They are
   documented rather than fabricated.
 
