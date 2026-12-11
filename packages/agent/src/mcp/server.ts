@@ -2,6 +2,7 @@ import { createInterface } from "node:readline";
 import { resolve } from "node:path";
 import { Workspace } from "../api/workspace.js";
 import { CoreError } from "../core/session.js";
+import type { RelayOptions } from "../core/relay.js";
 import { MCP_TOOLS, specText, TOKENIZER_ID } from "../spec/catalog.js";
 
 interface JsonRpcRequest {
@@ -17,6 +18,7 @@ export interface McpOptions {
   workDir?: string;
   projectPath?: string;
   allowOutside?: boolean;
+  relay?: RelayOptions;
 }
 
 /**
@@ -26,7 +28,7 @@ export interface McpOptions {
  */
 export class McpServer {
   private workspace: Workspace;
-  private projectPath: string;
+  private projectPath?: string;
   private readonly workDir: string;
   private readonly allowOutside: boolean;
   private requestQueue: Promise<void> = Promise.resolve();
@@ -34,8 +36,9 @@ export class McpServer {
   constructor(opts: McpOptions = {}) {
     this.workDir = resolve(opts.workDir ?? process.cwd());
     this.allowOutside = opts.allowOutside ?? false;
-    this.projectPath = resolve(opts.projectPath ?? process.env["KREODA_MCP_PROJECT"] ?? `${this.workDir}/model.icad`);
-    this.workspace = new Workspace({ projectPath: this.projectPath, workDir: this.workDir, allowOutside: this.allowOutside });
+    if (opts.relay && opts.projectPath) throw new CoreError("BAD_PARAMS", "choose a live relay or a project path");
+    this.projectPath = opts.relay ? undefined : resolve(opts.projectPath ?? process.env["KREODA_MCP_PROJECT"] ?? `${this.workDir}/model.icad`);
+    this.workspace = new Workspace({ projectPath: this.projectPath, workDir: this.workDir, allowOutside: this.allowOutside, relay: opts.relay });
   }
 
   async run(input = process.stdin, output = process.stdout): Promise<void> {
@@ -75,6 +78,7 @@ export class McpServer {
   private async dispatch(req: JsonRpcRequest): Promise<unknown> {
     switch (req.method) {
       case "initialize": {
+        if (!this.projectPath) await this.workspace.open();
         const requested = String(req.params?.["protocolVersion"] ?? PROTOCOL_VERSIONS[0]);
         return {
           protocolVersion: PROTOCOL_VERSIONS.includes(requested) ? requested : PROTOCOL_VERSIONS[0],
@@ -151,6 +155,7 @@ export class McpServer {
 
   private async switchProject(project: unknown): Promise<void> {
     if (typeof project !== "string" || !project) return;
+    if (!this.projectPath) throw new CoreError("PERMISSION_DENIED", "open a different live project from Desktop");
     const target = this.workspace.safePath(project);
     if (target === this.projectPath) return;
     if (this.workspace.transactionId) throw new CoreError("TRANSACTION_OPEN", "project cannot change while a transaction is open");

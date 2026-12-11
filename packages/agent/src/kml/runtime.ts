@@ -93,6 +93,7 @@ export interface EvalOptions {
   snapshot: Snapshot;
   state?: KmlState | null;
   incremental?: boolean;
+  live?: boolean;
   strict?: boolean;
   units?: Units;
   scriptPath?: string;
@@ -174,7 +175,7 @@ export class KmlRuntime {
   }
 
   get isIncremental(): boolean {
-    return Boolean(this.opts.incremental && this.opts.state);
+    return Boolean(this.opts.incremental && (this.opts.state || this.opts.live));
   }
 
   async run(program: KmlProgram): Promise<EvalResult> {
@@ -253,6 +254,7 @@ export class KmlRuntime {
           this.labels = { ...this.labels, [stmt.name]: baseRef, ...value.labels };
         } else if (isFeatureRef(value)) {
           this.symbols[stmt.name] = { featureId: value.featureId, type: value.type };
+          this.labels[stmt.name] = value;
         }
         return;
       }
@@ -290,6 +292,7 @@ export class KmlRuntime {
       }
       case "export": {
         if (this.opts.transactionOwner) throw new KmlRuntimeError("KML_OUTPUT_IN_TRANSACTION", "export is unavailable inside an open transaction", stmt.line, stmt.column);
+        if (this.opts.live) throw new KmlRuntimeError("KML_EXPORT", "export the live project from Desktop", stmt.line, stmt.column);
         const value = await this.eval(stmt.value, scope);
         if (!isShape(value)) throw new KmlRuntimeError("KML_EXPORT", "export needs a shape", stmt.line, stmt.column);
         const path = this.safePath(stmt.path, stmt.line, stmt.column);
@@ -489,6 +492,15 @@ export class KmlRuntime {
 
   private async evalCall(expr: Extract<Expr, { kind: "call" }>, scope: Scope): Promise<Value> {
     const callee = expr.callee;
+    if (callee === "feature") {
+      const args = await this.evalArgs(expr, scope);
+      if (args.length !== 1 || typeof args[0] !== "string" || expr.kwargs.length) {
+        throw new KmlRuntimeError("KML_FEATURE", "feature needs one persistent feature ID", expr.line, expr.column);
+      }
+      const feature = this.existing.get(args[0]);
+      if (!feature) throw new KmlRuntimeError("KML_FEATURE", `feature ${args[0]} does not exist`, expr.line, expr.column);
+      return { kind: "feature", featureId: feature.featureId, type: feature.type, params: paramsRecord(feature) };
+    }
     if (callee === "faces" || callee === "edges" || callee === "holes" || /^(faces|edges|holes)\./.test(callee)) {
       return this.selectorFromCall(expr, scope);
     }

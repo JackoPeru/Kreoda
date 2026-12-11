@@ -3,6 +3,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { decodeMeshUpdate, type MeshData } from "./flatbuffers.js";
+import type { RelayTransport } from "./relay.js";
 
 export const COMMAND = {
   GetCoreInfo: 1,
@@ -183,6 +184,7 @@ export class CoreSession {
   constructor(
     readonly binary: string,
     documentId = "headless",
+    private readonly relay?: RelayTransport,
   ) {
     this.documentId = documentId;
   }
@@ -209,6 +211,12 @@ export class CoreSession {
   }
 
   async start(path?: string): Promise<Snapshot> {
+    if (this.relay) {
+      if (path) throw new CoreError("PERMISSION_DENIED", "Desktop owns the live project");
+      const snapshot = await this.relay.start();
+      this.documentId = snapshot.documentId;
+      return snapshot;
+    }
     if (this.child) throw new Error("core session already started");
     this.child = spawn(this.binary, [], {
       cwd: dirname(this.binary),
@@ -359,6 +367,17 @@ export class CoreSession {
       }
       if (tx) tx.users++;
       try {
+        if (this.relay) {
+          try {
+            return await this.relay.mesh(featureId, lod, tx?.id);
+          } catch (error) {
+            if (error instanceof CoreError && error.response?.errorCode === "NO_TRANSACTION" && tx && this.activeTx === tx) {
+              this.activeTx = null;
+              this.rolledBackTransaction = tx.id;
+            }
+            throw error;
+          }
+        }
         const payload = await this.rawBytes(COMMAND.RequestMesh, { featureId, lod }, tx ? { transactionId: tx.id } : {});
         try {
           return decodeMeshUpdate(payload);
@@ -417,6 +436,11 @@ export class CoreSession {
 
   async close(): Promise<void> {
     await this.queue;
+    if (this.relay) {
+      if (this.activeTx?.state === "open" && this.activeTx.users === 0) await this.rollbackTransaction(this.activeTx.id).catch(() => undefined);
+      await this.relay.close();
+      return;
+    }
     if (!this.child) return;
     if (this.activeTx?.state === "open" && this.activeTx.users === 0) await this.rollbackTransaction(this.activeTx.id).catch(() => undefined);
     const child = this.child;
@@ -471,6 +495,14 @@ export class CoreSession {
   }
 
   private async rawRequest(type: number, body: Record<string, unknown>, opts: { transactionId?: string } = {}): Promise<CoreResponse> {
+    if (this.relay) {
+      try {
+        return await this.relay.request(type, body, opts.transactionId);
+      } catch (error) {
+        if (error instanceof CoreError && error.response?.status === "error") return error.response;
+        throw error;
+      }
+    }
     const payload = await this.send(type, body, opts.transactionId);
     try {
       return JSON.parse(payload.toString("utf8")) as CoreResponse;
@@ -503,7 +535,7 @@ export class CoreSession {
     }
     if (response.status !== "ok") {
       const error = this.responseError(response, "BEGIN_FAILED");
-      if (response.errorCode !== "TRANSACTION_BUSY") this.activeTx = null;
+      if (response.errorCode !== "TRANSACTION_BUSY" || this.relay) this.activeTx = null;
       else this.markUnknown(tx, error);
       throw error;
     }
@@ -575,7 +607,7 @@ export class CoreSession {
   }
 
   private async rollbackAfterFailure(tx: ActiveTransaction): Promise<void> {
-    if (this.activeTx !== tx || this.closed || !this.child) return;
+    if (this.activeTx !== tx || this.closed || (!this.child && !this.relay)) return;
     try {
       await this.rollbackNativeTransaction(tx);
     } catch (error) {

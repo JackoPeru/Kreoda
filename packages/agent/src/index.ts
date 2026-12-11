@@ -1,5 +1,6 @@
 export { CoreSession, CoreError, COMMAND, type FeatureSummary, type Snapshot } from "./core/session.js";
 export { findCoreBinary } from "./core/locate.js";
+export type { RelayOptions } from "./core/relay.js";
 export { parseKml, compileKml } from "./kml/index.js";
 export { KmlRuntime, type EvalResult, type KmlState } from "./kml/runtime.js";
 export { Workspace, type EvaluationReport, type WorkspaceOptions } from "./api/workspace.js";

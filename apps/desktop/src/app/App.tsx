@@ -244,8 +244,16 @@ export function App() {
           model.sketches as unknown as SketchSummary[], changedMeshIds,
           model.datums as import("@kreoda/protocol").DatumDescriptor[] ?? [],
         );
-        if (useDocumentUiStore.getState().epoch === epoch)
-          useSharedTargetStore.getState().setContext(model);
+        const viewIsCurrent = () => {
+          const current = useDocumentUiStore.getState();
+          return current.epoch === epoch && current.documentId === model.documentId && current.revision === model.revision;
+        };
+        if (!viewIsCurrent()) return;
+        useSharedTargetStore.getState().setContext(model);
+        // Remote commits have no renderer command reply carrying the undo depths.
+        await coreClient.getCoreInfo(viewIsCurrent).catch((error: unknown) => {
+          if (viewIsCurrent()) console.warn("[session] history refresh failed", error);
+        });
       },
       onError: (error) => console.warn("[session] delta apply failed", error),
     });

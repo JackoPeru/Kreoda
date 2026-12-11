@@ -611,8 +611,8 @@ export class CoreClient {
     return selected.length === 1 && selected[0] === pickId;
   }
 
-  async getCoreInfo(): Promise<CoreInfo> {
-    const parsed = await this.invoke(CommandType.GetCoreInfo, "", {});
+  async getCoreInfo(currentContextGuard?: () => boolean): Promise<CoreInfo> {
+    const parsed = await this.invoke(CommandType.GetCoreInfo, "", {}, currentContextGuard);
     if (parsed.protocolVersion !== PROTOCOL_VERSION) {
       throw new Error("protocol version mismatch");
     }

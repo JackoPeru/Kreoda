@@ -9,6 +9,7 @@ import { PRINT_PROFILES } from "./quality/print.js";
 import { McpServer } from "./mcp/server.js";
 import { runAgentCommand } from "./agent/command.js";
 import { runBenchCommand } from "./bench/command.js";
+import type { RelayOptions } from "./core/relay.js";
 
 const USAGE = `Kreoda headless AI CAD 0.2.0
 
@@ -24,8 +25,8 @@ Usage:
   kreoda print-check <model.icad> [--profile bambu-x1c] [--material pla]
                             [--visual map.png] [--json]
   kreoda export <model.icad> --format step|stl|3mf|obj|gltf|glb|icad --out file [--no-verify]
-  kreoda mcp [--project model.icad] [--workdir dir]
-  kreoda agent <task> [--project model.icad] [--max-iterations 8] [--json]
+  kreoda mcp [--project model.icad | --relay ws://127.0.0.1:PORT] [--workdir dir]
+  kreoda agent <task> [--project model.icad | --relay ws://127.0.0.1:PORT] [--max-iterations 8] [--json]
   kreoda bench [kernel|agent|list] [--json]
 
 Exit codes: 0 ok, 2 validation/assert failure, 3 usage, 4 CAD execution, 5 IO, 6 agent provider failure.
@@ -36,6 +37,7 @@ Environment:
   KREODA_LLM_MODEL      model id
   KREODA_LLM_API_KEY    optional bearer key
   KREODA_MCP_PROJECT    default project for MCP
+  KREODA_RELAY_DEVICE_ID and KREODA_RELAY_CREDENTIAL are required with --relay.
 `;
 
 interface Args {
@@ -235,6 +237,7 @@ async function main(): Promise<number> {
       workDir: str(args, "workdir") ?? process.cwd(),
       ...(str(args, "project") ? { projectPath: str(args, "project")! } : {}),
       allowOutside: bool(args, "allow-outside"),
+      relay: relayOptions(args),
     });
     await server.run();
     return 0;
@@ -242,13 +245,23 @@ async function main(): Promise<number> {
   if (command === "agent") {
     const task = args.positional.slice(1).join(" ");
     if (!task) fail("agent needs a task description", 3);
-    return runAgentCommand(task, args);
+    return runAgentCommand(task, args, relayOptions(args));
   }
   if (command === "bench") {
     return runBenchCommand(args.positional.slice(1), args);
   }
   process.stderr.write(`unknown command ${command}\n\n${USAGE}`);
   return 3;
+}
+
+function relayOptions(args: Args): RelayOptions | undefined {
+  if (args.flags["relay"] === undefined) return undefined;
+  const url = str(args, "relay");
+  if (!url || args.flags["project"] !== undefined) fail("--relay requires a URL and is mutually exclusive with --project", 3);
+  const deviceId = process.env["KREODA_RELAY_DEVICE_ID"];
+  const credential = process.env["KREODA_RELAY_CREDENTIAL"];
+  if (!deviceId || !credential) fail("--relay requires KREODA_RELAY_DEVICE_ID and KREODA_RELAY_CREDENTIAL", 3);
+  return { url, deviceId, credential };
 }
 
 function parseSection(spec: string): { axis: "x" | "y" | "z"; offsetMm: number } {

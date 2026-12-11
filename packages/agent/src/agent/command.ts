@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { Workspace } from "../api/workspace.js";
+import type { RelayOptions } from "../core/relay.js";
 import { AutonomousAgent } from "./loop.js";
 import { OpenAICompatibleProvider, type ChatProvider } from "./provider.js";
 
@@ -10,7 +11,7 @@ interface CliArgs {
   flags: Record<string, string | boolean>;
 }
 
-export async function runAgentCommand(task: string, args: CliArgs): Promise<number> {
+export async function runAgentCommand(task: string, args: CliArgs, relay?: RelayOptions): Promise<number> {
   const project = resolve(String(args.flags["project"] ?? "agent-model.icad"));
   const workDir = resolve(String(args.flags["workdir"] ?? (project.split(/[\\/]/).slice(0, -1).join("/") || ".")));
   const json = args.flags["json"] === true;
@@ -18,6 +19,7 @@ export async function runAgentCommand(task: string, args: CliArgs): Promise<numb
   const maxTokens = Number(args.flags["max-tokens"] ?? 120000);
   const timeBudgetMs = Number(args.flags["time-budget"] ?? 20 * 60) * 1000;
   const model = typeof args.flags["model"] === "string" ? args.flags["model"] : undefined;
+  const workspaceOptions = { projectPath: relay ? undefined : project, relay, workDir, allowOutside: args.flags["allow-outside"] === true };
 
   // Offline reference execution: useful for CI and for explaining a plan.
   // It is explicitly not an AI run and is never reported as one.
@@ -28,7 +30,7 @@ export async function runAgentCommand(task: string, args: CliArgs): Promise<numb
       return 5;
     }
     const source = await readFile(scriptPath, "utf8");
-    const w = new Workspace({ projectPath: project, workDir, allowOutside: args.flags["allow-outside"] === true });
+    const w = new Workspace(workspaceOptions);
     await w.open();
     const report = await w.evaluate(source, { strict: true, save: true, verifyExports: false, scriptPath });
     const validation = await w.validate({ includeThickness: true });
@@ -68,7 +70,7 @@ export async function runAgentCommand(task: string, args: CliArgs): Promise<numb
     return 6;
   }
 
-  const w = new Workspace({ projectPath: project, workDir, allowOutside: args.flags["allow-outside"] === true });
+  const w = new Workspace(workspaceOptions);
   await w.open();
   const agent = new AutonomousAgent({
     task,

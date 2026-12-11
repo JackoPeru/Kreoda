@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, stat } from "node:fs/promises";
 import { dirname, extname, join, resolve } from "node:path";
 import { CoreSession, CoreError, type Snapshot } from "../core/session.js";
+import { RelayTransport, type RelayOptions } from "../core/relay.js";
 import { findCoreBinary } from "../core/locate.js";
 import { compileKml, type CompileResult } from "../kml/compile.js";
 import { parseKml } from "../kml/syntax.js";
@@ -18,6 +19,7 @@ export interface WorkspaceOptions {
   documentId?: string;
   workDir?: string;
   allowOutside?: boolean;
+  relay?: RelayOptions;
 }
 
 export interface EvaluationOptions {
@@ -49,6 +51,7 @@ export class Workspace {
   readonly coreBinary: string;
   readonly projectPath?: string;
   readonly workDir: string;
+  private readonly relay?: RelayOptions;
   private session: CoreSession | null = null;
   private opening: Promise<Snapshot> | null = null;
   private state: KmlState | null = null;
@@ -60,7 +63,9 @@ export class Workspace {
   private transactionControl = false;
 
   constructor(opts: WorkspaceOptions = {}) {
-    this.coreBinary = opts.coreBinary ?? findCoreBinary(opts.workDir ?? process.cwd());
+    if (opts.relay && opts.projectPath) throw new CoreError("BAD_PARAMS", "choose a live relay or a project path");
+    this.relay = opts.relay;
+    this.coreBinary = opts.relay ? "" : opts.coreBinary ?? findCoreBinary(opts.workDir ?? process.cwd());
     const projectPath = opts.projectPath ? resolve(opts.projectPath) : undefined;
     this.projectPath = projectPath ? resolveWorkspacePath(dirname(projectPath), projectPath, opts.allowOutside) : undefined;
     this.workDir = resolve(opts.workDir ?? (this.projectPath ? dirname(this.projectPath) : process.cwd()));
@@ -84,7 +89,7 @@ export class Workspace {
   async open(fresh = false): Promise<Snapshot> {
     if (this.opening) return this.opening;
     if (this.session) return this.snapshot;
-    const s = new CoreSession(this.coreBinary, this.documentId);
+    const s = new CoreSession(this.coreBinary, this.documentId, this.relay ? new RelayTransport(this.relay) : undefined);
     this.session = s;
     const opening = (async (): Promise<Snapshot> => {
       const path = fresh ? undefined : this.projectPath;
@@ -146,7 +151,7 @@ export class Workspace {
     }
     if (!this.session) await this.open();
     const snap = await this.refresh();
-    if (opts.incremental && !this.state) {
+    if (opts.incremental && !this.state && !this.relay) {
       return {
         compile: { diagnostics: compile.diagnostics, plan: compile.plan, symbols: compile.symbols },
         ok: false,
@@ -165,6 +170,7 @@ export class Workspace {
       snapshot: snap,
       state: this.state,
       incremental: opts.incremental === true,
+      live: Boolean(this.relay),
       strict: opts.strict !== false,
       scriptPath: opts.scriptPath,
       outDir: opts.outDir ?? this.workDir,
@@ -431,6 +437,7 @@ export class Workspace {
 
   async restoreCheckpoint(path: string): Promise<Snapshot> {
     this.rejectTransactionOutput("restore");
+    if (this.relay) throw new CoreError("PERMISSION_DENIED", "restore the live project from Desktop");
     const p = this.safePath(path);
     if (!(await stat(p)).isFile()) throw new CoreError("BAD_PATH", "checkpoint must be a file");
     const s = new CoreSession(this.coreBinary, this.documentId);
@@ -476,6 +483,7 @@ export class Workspace {
 
   async export(format: string, path: string, verify = true): Promise<ExportVerification> {
     this.rejectTransactionOutput("export");
+    if (this.relay) throw new CoreError("PERMISSION_DENIED", "export the live project from Desktop");
     if (!this.session) await this.open();
     const target = this.safePath(path);
     await mkdir(dirname(target), { recursive: true });

@@ -226,6 +226,14 @@ which checkpoints first). A failed rebuild leaves the previous ICAD intact.
 Older projects can load a companion `<project>.kmlstate.json` when their
 manifest has no KML state. A subsequent save embeds the state in ICAD.
 
+Bind a feature already present in the document by its persistent ID from
+`inspect`. This also works when MCP attaches to an existing Desktop session.
+
+```kml
+part = feature("desktop-feature-id")
+set part.width = 120mm
+```
+
 ## Exports and rendering
 
 `export(shape, "file.ext")` supports `.icad`, `.step`/`.stp`, `.stl`, `.3mf`,

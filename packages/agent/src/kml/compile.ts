@@ -148,7 +148,7 @@ export function compileKml(source: string): CompileResult {
           }
           return;
         }
-        if (CONSTRUCTORS.has(name) || OPERATIONS.has(name) || METRICS.has(name) || SCALARS.has(name) || GENERATORS.has(name)) {
+        if (name === "feature" || CONSTRUCTORS.has(name) || OPERATIONS.has(name) || METRICS.has(name) || SCALARS.has(name) || GENERATORS.has(name)) {
           for (const a of expr.args) checkExpr(a, scope, depth + 1);
           for (const k of expr.kwargs) checkExpr(k.value, scope, depth + 1);
           if (OPERATIONS.has(name)) warn("KML_PIPE", `${name} is an operation; use it in a pipeline`, expr, "error");
