@@ -1,0 +1,669 @@
+#!/usr/bin/env node
+import { createHash } from "node:crypto";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { BENCH_TASKS } from "../packages/agent/dist/bench/tasks.js";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = resolve(HERE, "..");
+const WORKSPACE_ROOT = ROOT;
+const OUTPUT_ROOT = resolve(WORKSPACE_ROOT, ".codex", "tmp");
+const PINNED_FORMA = "5cecae80d791c63d0e9524996b51a3183d6f472c";
+const SYSTEM_PROMPT = "You are a CAD modeler. Use the available tools to create the requested geometry as part body in millimetres. Use one modeling call where possible and keep the result editable as supported by this CAD system. Verify that the result satisfies the request. When done, reply FINAL. Do not write files. The harness will export the result separately.";
+const DEFAULTS = { attempts: 1, iterations: 3, maxTokens: 1024, timeoutMs: 180_000 };
+
+function usage() {
+  return `Paired Kreoda + Forma CAD benchmark\n\nUsage:\n  node scripts/bench-compare-cad.mjs --help\n  node scripts/bench-compare-cad.mjs --list\n  node scripts/bench-compare-cad.mjs [--only ID[,ID...]] [--attempts N] [--iterations N] [--max-tokens N]\n    --forma-mcp PATH --sdk-node-modules PATH --freecad-python PATH --out DIR [--kreoda-cli PATH]\n    [--kreoda-core PATH] [--forma-source PATH] [--timeout-ms N]\n\n--out is required and must be inside the checkout .codex/tmp directory.\nProvider: KREODA_LLM_BASE_URL, KREODA_LLM_MODEL, optional KREODA_LLM_API_KEY.\nTemperature fixed at 0. No provider values or credentials are written to logs.\n`;
+}
+
+function parseArgs(argv) {
+  const values = {};
+  const only = [];
+  const boolean = new Set(["help", "list"]);
+  const accepted = new Set(["help", "list", "only", "attempts", "iterations", "max-tokens", "timeout-ms", "forma-mcp", "sdk-node-modules", "freecad-python", "kreoda-cli", "kreoda-core", "forma-source", "out"]);
+  for (let i = 0; i < argv.length; i++) {
+    const raw = argv[i];
+    if (!raw.startsWith("--")) throw new Error(`unexpected argument: ${raw}`);
+    const [name, inline] = raw.slice(2).split(/=(.*)/s, 2);
+    if (!accepted.has(name)) throw new Error(`unknown option: --${name}`);
+    if (boolean.has(name)) {
+      if (inline !== undefined) throw new Error(`--${name} takes no value`);
+      values[name] = true;
+      continue;
+    }
+    const value = inline ?? argv[++i];
+    if (!value || value.startsWith("--")) throw new Error(`--${name} requires a value`);
+    if (name === "only") only.push(...value.split(",").map((x) => x.trim()).filter(Boolean));
+    else {
+      if (values[name] !== undefined) throw new Error(`--${name} may be supplied once`);
+      values[name] = value;
+    }
+  }
+  values.only = only;
+  for (const [name, fallback] of Object.entries({ attempts: DEFAULTS.attempts, iterations: DEFAULTS.iterations, "max-tokens": DEFAULTS.maxTokens, "timeout-ms": DEFAULTS.timeoutMs })) {
+    const raw = values[name];
+    const parsed = raw === undefined ? fallback : Number(raw);
+    if (!Number.isSafeInteger(parsed) || parsed <= 0) throw new Error(`--${name} must be a positive integer`);
+    values[name] = parsed;
+  }
+  if (values.only.some((id) => !BENCH_TASKS.some((task) => task.id === id))) {
+    const bad = values.only.find((id) => !BENCH_TASKS.some((task) => task.id === id));
+    throw new Error(`unknown task id: ${bad}`);
+  }
+  if (new Set(values.only).size !== values.only.length) throw new Error("--only contains duplicate task ids");
+  return values;
+}
+
+function log(event, fields = {}, level = "info") {
+  process.stdout.write(`${JSON.stringify({ timestamp: new Date().toISOString(), level, event, ...sanitize(fields) })}\n`);
+}
+
+function sanitizeText(value) {
+  return String(value)
+    .replace(/file:\/\/\/[^\s"'<>]+/gi, "<PATH>")
+    .replace(/[A-Za-z]:[\\/](?:[^\s"'<>|]+[\\/])*[^\s"'<>|]*/g, "<PATH>")
+    .replace(/https?:\/\/[^\s"'<>]+/gi, "<URL>")
+    .replace(/\/(?:home|Users|tmp|private|opt|workspace|mnt)\/[^\s"'<>]+/g, "<PATH>");
+}
+
+function sanitize(value) {
+  if (typeof value === "string") return sanitizeText(value);
+  if (Array.isArray(value)) return value.map(sanitize);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, sanitize(item)]));
+  return value;
+}
+
+function jsonLogError(error) {
+  const message = sanitizeText(error?.message ?? error ?? "unknown error");
+  return { code: error?.code ?? "ERROR", message };
+}
+
+async function fileIdentity(path) {
+  const data = await readFile(path);
+  const info = await stat(path);
+  return { name: basename(path), sizeBytes: info.size, sha256: createHash("sha256").update(data).digest("hex") };
+}
+
+function kreodaCheckoutProvenance() {
+  try {
+    const commit = execFileSync("git", ["-C", ROOT, "rev-parse", "HEAD"], { encoding: "utf8", windowsHide: true }).trim();
+    const dirty = Boolean(execFileSync("git", ["-C", ROOT, "status", "--porcelain", "--untracked-files=normal"], { encoding: "utf8", windowsHide: true }).trim());
+    return { commit, dirty };
+  } catch {
+    throw Object.assign(new Error("Kreoda checkout provenance could not be read"), { code: "KREODA_PROVENANCE" });
+  }
+}
+
+function positiveInt(value, fallback, label) {
+  const n = value === undefined ? fallback : Number(value);
+  if (!Number.isSafeInteger(n) || n <= 0) throw Object.assign(new Error(`${label} must be a positive integer`), { code: "ARGUMENTS" });
+  return n;
+}
+
+function isWithin(root, path) {
+  const rel = relative(root, path);
+  return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+}
+
+async function findCorePath(cliPath, optionPath) {
+  const given = optionPath || process.env.KREODA_CORE;
+  if (given) {
+    const p = resolve(given);
+    if (!existsSync(p)) throw Object.assign(new Error("Kreoda core binary is unavailable"), { code: "KREODA_CORE" });
+    return p;
+  }
+  const modulePath = resolve(dirname(cliPath), "..", "dist", "core", "locate.js");
+  if (!existsSync(modulePath)) throw Object.assign(new Error("compiled Kreoda core locator is unavailable; pass --kreoda-core"), { code: "KREODA_CORE" });
+  try {
+    const { findCoreBinary } = await import(pathToFileURL(modulePath).href);
+    return findCoreBinary(ROOT);
+  } catch {
+    throw Object.assign(new Error("Kreoda core binary could not be located; pass --kreoda-core"), { code: "KREODA_CORE" });
+  }
+}
+
+function providerConfig() {
+  const model = process.env.KREODA_LLM_MODEL;
+  const baseUrl = process.env.KREODA_LLM_BASE_URL;
+  if (!model || !baseUrl) throw Object.assign(new Error("set KREODA_LLM_MODEL and KREODA_LLM_BASE_URL before running"), { code: "PROVIDER_CONFIG" });
+  let url;
+  try { url = new URL(baseUrl); } catch { throw Object.assign(new Error("KREODA_LLM_BASE_URL must be a valid URL"), { code: "PROVIDER_CONFIG" }); }
+  if (!/^https?:$/.test(url.protocol) || url.username || url.password) throw Object.assign(new Error("KREODA_LLM_BASE_URL must be HTTP(S) without embedded credentials"), { code: "PROVIDER_CONFIG" });
+  return { model, baseUrl: baseUrl.replace(/\/$/, ""), apiKey: process.env.KREODA_LLM_API_KEY || undefined };
+}
+
+function safeChildEnv(corePath) {
+  const env = {};
+  for (const key of ["PATH", "PATHEXT", "SystemRoot", "WINDIR", "TEMP", "TMP", "ComSpec"]) {
+    if (process.env[key]) env[key] = process.env[key];
+  }
+  env.KREODA_CORE = corePath;
+  return env;
+}
+
+function removeOutputFields(tool) {
+  const schema = structuredClone(tool.inputSchema ?? { type: "object", properties: {} });
+  for (const key of ["path", "paths", "out"]) delete schema.properties?.[key];
+  if (Array.isArray(schema.required)) schema.required = schema.required.filter((key) => !["path", "paths", "out"].includes(key));
+  return { name: tool.name, description: tool.description ?? "", inputSchema: schema };
+}
+
+function toOpenAiTools(mcpTools) {
+  return mcpTools.map((tool) => ({ type: "function", function: { name: tool.name, description: tool.description, parameters: tool.inputSchema } }));
+}
+
+function usageFrom(raw) {
+  const input = raw?.prompt_tokens ?? raw?.input_tokens ?? null;
+  const output = raw?.completion_tokens ?? raw?.output_tokens ?? null;
+  const reasoning = raw?.completion_tokens_details?.reasoning_tokens ?? raw?.reasoning_tokens ?? null;
+  const total = raw?.total_tokens ?? (input !== null && output !== null ? input + output : null);
+  return { inputTokens: Number.isFinite(input) ? input : null, outputTokens: Number.isFinite(output) ? output : null, reasoningTokens: Number.isFinite(reasoning) ? reasoning : null, totalTokens: Number.isFinite(total) ? total : null };
+}
+
+async function chat(provider, messages, tools, maxTokens, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(`${provider.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(provider.apiKey ? { authorization: `Bearer ${provider.apiKey}` } : {}) },
+      body: JSON.stringify({ model: provider.model, messages, tools, tool_choice: "auto", temperature: 0, max_tokens: maxTokens }),
+      signal: controller.signal,
+    });
+    if (!response.ok) throw Object.assign(new Error(`provider returned HTTP ${response.status}`), { code: "PROVIDER_HTTP" });
+    const body = await response.json();
+    const message = body.choices?.[0]?.message;
+    if (!message) throw Object.assign(new Error("provider response omitted assistant message"), { code: "PROVIDER_RESPONSE" });
+    return {
+      content: typeof message.content === "string" ? message.content : "",
+      toolCalls: (message.tool_calls ?? []).map((call, index) => ({ id: call.id || `call_${index + 1}`, name: call.function?.name ?? "", arguments: call.function?.arguments ?? "{}" })),
+      finishReason: body.choices?.[0]?.finish_reason ?? null,
+      usage: usageFrom(body.usage),
+    };
+  } catch (error) {
+    if (controller.signal.aborted) throw Object.assign(new Error(`provider turn timed out after ${timeoutMs} ms`), { code: "TIMEOUT" });
+    if (error?.code) throw error;
+    throw Object.assign(new Error("provider request failed"), { code: "PROVIDER_REQUEST" });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function parseToolArguments(raw) {
+  if (raw && typeof raw === "object") return raw;
+  try { return JSON.parse(raw || "{}"); } catch { return null; }
+}
+
+function formatExtension(format) {
+  const normalized = String(format ?? "step").toLowerCase().replace(/^\./, "");
+  return new Set(["step", "stp", "stl", "3mf", "obj", "gltf", "glb", "svg", "png", "blend", "icad"]).has(normalized) ? normalized : "step";
+}
+
+function mcpContent(result) {
+  const content = (result?.content ?? []).map((item) => {
+    if (item.type === "text") return sanitizeText(item.text);
+    if (item.type === "image") return `[image omitted; ${item.data?.length ?? 0} base64 chars]`;
+    if (item.type === "audio") return `[audio omitted; ${item.data?.length ?? 0} base64 chars]`;
+    if (item.type === "resource") return `[resource omitted: ${item.resource?.uri ?? "unknown"}]`;
+    return `[${item.type ?? "content"} omitted]`;
+  });
+  const value = { isError: result?.isError === true, content, ...(result?.structuredContent ? { structuredContent: sanitize(result.structuredContent) } : {}) };
+  return { value, text: JSON.stringify(value) };
+}
+
+function toolExportArgs(engine, task, sessionDir, index, input) {
+  const args = { ...(input && typeof input === "object" ? input : {}) };
+  delete args.path;
+  delete args.paths;
+  delete args.out;
+  const ext = engine === "forma" ? formatExtension(task.export?.format ?? "step") : formatExtension(args.format ?? task.export?.format ?? "step");
+  if (engine === "forma") args.path = join(sessionDir, `model-export-${index}.${ext}`);
+  else args.path = join(sessionDir, `model-export-${index}.${ext}`);
+  if (engine === "kreoda") {
+    args.format = ext;
+    args.verify = true;
+  } else {
+    args.scene = true;
+  }
+  return args;
+}
+
+async function safeToolCall(client, name, args, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await client.callTool({ name, arguments: args }, undefined, { signal: controller.signal, timeout: timeoutMs + 1000, maxTotalTimeout: timeoutMs + 1000 });
+  } catch (error) {
+    if (controller.signal.aborted) {
+      await client.close().catch(() => {});
+      throw Object.assign(new Error(`MCP tool call timed out after ${timeoutMs} ms`), { code: "MCP_TIMEOUT" });
+    }
+    throw error;
+  } finally { clearTimeout(timer); }
+}
+
+function timed(promise, timeoutMs, message, onTimeout) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        Promise.resolve(onTimeout?.()).catch(() => {});
+        reject(Object.assign(new Error(message), { code: "MCP_TIMEOUT" }));
+      }, timeoutMs);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+function isFinal(text) {
+  return String(text ?? "").trimEnd().split(/\r?\n/).at(-1)?.trim().toUpperCase() === "FINAL";
+}
+
+function assertionLines(source) {
+  return String(source ?? "").split(/\r?\n/).map((line) => line.trim()).filter((line) => /^assert\b/i.test(line)).map((line) => line.replace(/^assert\s+/i, ""));
+}
+
+function taskAssertions(task) {
+  return { source: assertionLines(task.source), edit: assertionLines(task.edit?.source), sourceAppliesToResult: !task.edit };
+}
+
+function sumUsage(turns) {
+  const sum = (field) => {
+    const values = turns.map((turn) => turn.usage[field]).filter(Number.isFinite);
+    return values.length ? values.reduce((a, b) => a + b, 0) : null;
+  };
+  return { inputTokens: sum("inputTokens"), outputTokens: sum("outputTokens"), reasoningTokens: sum("reasoningTokens"), totalTokens: sum("totalTokens") };
+}
+
+async function runAgent({ engine, task, attempt, settings, provider, client, serverTools, sessionDir }) {
+  const llmTools = toOpenAiTools(serverTools);
+  const byName = new Map(serverTools.map((tool) => [tool.name, tool]));
+  const turns = [];
+  const messages = [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: task.prompt }];
+  let toolCalls = 0;
+  let finalEmitted = false;
+  let status = "running";
+  let error = null;
+  let toolTimedOut = false;
+  const start = Date.now();
+  for (let turn = 1; turn <= settings.iterations; turn++) {
+    try {
+      const response = await chat(provider, messages, llmTools, settings.maxTokens, settings.timeoutMs);
+      const record = { turn, content: sanitizeText(response.content), finishReason: response.finishReason, usage: response.usage, calls: [] };
+      turns.push(record);
+      finalEmitted = response.toolCalls.length === 0 && isFinal(response.content);
+      const assistant = { role: "assistant", content: response.content || null };
+      if (response.toolCalls.length) assistant.tool_calls = response.toolCalls.map((call) => ({ id: call.id, type: "function", function: { name: call.name, arguments: call.arguments } }));
+      messages.push(assistant);
+      if (finalEmitted && response.toolCalls.length === 0) { status = "final"; break; }
+      if (response.toolCalls.length === 0) { status = "no_final"; break; }
+      for (let index = 0; index < response.toolCalls.length; index++) {
+        const call = response.toolCalls[index];
+        toolCalls++;
+        const args = parseToolArguments(call.arguments);
+        let safeResult;
+        if (!args || !byName.has(call.name)) {
+          safeResult = { isError: true, content: [!args ? "invalid JSON tool arguments" : `unknown tool: ${call.name}`] };
+        } else {
+          const actualArgs = call.name === "export" ? toolExportArgs(engine, task, sessionDir, toolCalls, args) : args;
+          for (const key of ["path", "paths", "out"]) if (call.name !== "export") delete actualArgs[key];
+          try {
+            safeResult = mcpContent(await safeToolCall(client, call.name, actualArgs, settings.timeoutMs)).value;
+          } catch (toolError) {
+            safeResult = { isError: true, content: [jsonLogError(toolError).message] };
+            if (toolError?.code === "MCP_TIMEOUT") {
+              error = jsonLogError(toolError);
+              status = "mcp_timeout";
+              toolTimedOut = true;
+            }
+          }
+        }
+        record.calls.push({ id: call.id, name: call.name, arguments: sanitize(args ?? call.arguments), isError: safeResult.isError, result: safeResult });
+        messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(safeResult) });
+        if (toolTimedOut) break;
+      }
+      if (toolTimedOut) break;
+      if (turn === settings.iterations) status = "iteration_limit";
+    } catch (turnError) {
+      error = jsonLogError(turnError);
+      status = turnError?.code === "TIMEOUT" ? "timeout" : "provider_error";
+      break;
+    }
+  }
+  return { status, error, finalEmitted, toolCalls, elapsedMs: Date.now() - start, usage: sumUsage(turns), turns, toolSchema: serverTools, llmToolSchema: llmTools };
+}
+
+function captureStderr(stream) {
+  let bytes = 0;
+  stream?.on("data", (chunk) => { bytes += chunk.length; });
+  return () => bytes;
+}
+
+async function connectMcp(engine, settings) {
+  const Client = (await import(pathToFileURL(join(settings.sdkPackage, "dist", "esm", "client", "index.js")).href)).Client;
+  const StdioClientTransport = (await import(pathToFileURL(join(settings.sdkPackage, "dist", "esm", "client", "stdio.js")).href)).StdioClientTransport;
+  const command = engine === "kreoda" ? process.execPath : settings.formaMcp;
+  const args = engine === "kreoda" ? [settings.kreodaCli, "mcp", "--project", join(settings.sessionDir, "session.icad"), "--workdir", settings.sessionDir] : [];
+  const transport = new StdioClientTransport({ command, args, cwd: settings.sessionDir, env: settings.childEnv, stderr: "pipe" });
+  const stderrBytes = captureStderr(transport.stderr);
+  const client = new Client({ name: "kreoda-forma-paired-bench", version: "1.0.0" });
+  try { await timed(client.connect(transport), 30_000, "MCP server start timed out", () => client.close()); }
+  catch (error) { await client.close().catch(() => {}); throw error; }
+  return { client, transport, stderrBytes };
+}
+
+async function listServerTools(client, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await client.listTools(undefined, { signal: controller.signal, timeout: timeoutMs + 1000, maxTotalTimeout: timeoutMs + 1000 });
+  } catch (error) {
+    if (controller.signal.aborted) {
+      await client.close().catch(() => {});
+      throw Object.assign(new Error(`MCP listTools timed out after ${timeoutMs} ms`), { code: "MCP_TIMEOUT" });
+    }
+    throw error;
+  } finally { clearTimeout(timer); }
+}
+
+async function runVerifier(settings, stepPath, checks, taskId, assertions) {
+  if (!existsSync(stepPath)) return { status: "unverified", reason: "harness STEP export did not create an artifact", metrics: null };
+  const file = await fileIdentity(stepPath);
+  const args = [settings.stepVerifier, stepPath, "--task-id", taskId, "--checks-json", JSON.stringify(checks), "--assertions-json", JSON.stringify(assertions)];
+  const run = await new Promise((resolveRun) => {
+    const cwd = dirname(stepPath);
+    const env = { ...settings.childEnv, PYTHONDONTWRITEBYTECODE: "1", APPDATA: cwd, LOCALAPPDATA: cwd };
+    const child = spawn(settings.freecadPython, args, { cwd, env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill(); }, 120_000);
+    child.stdout.on("data", (chunk) => { stdout += chunk.toString("utf8"); });
+    child.stderr.on("data", (chunk) => { stderr += chunk.toString("utf8"); });
+    child.on("error", (error) => { clearTimeout(timer); resolveRun({ exitCode: 127, stdout, stderr: error.message, timedOut }); });
+    child.on("close", (code) => { clearTimeout(timer); resolveRun({ exitCode: code ?? 1, stdout, stderr, timedOut }); });
+  });
+  const lines = run.stdout.trim().split(/\r?\n/).filter(Boolean);
+  let verification;
+  try { verification = JSON.parse(lines.at(-1)); }
+  catch { verification = { status: "error", reason: "FreeCAD verifier returned no JSON", stderr: sanitizeText(run.stderr).slice(-2000) }; }
+  if (run.timedOut) return { status: "error", reason: "FreeCAD verifier timed out after 120000 ms", artifact: file, verifierExitCode: run.exitCode };
+  if (run.exitCode !== 0) return { status: "error", reason: `FreeCAD verifier exited with code ${run.exitCode}`, artifact: file, verifierExitCode: run.exitCode };
+  return { ...verification, artifact: file, verifierExitCode: run.exitCode };
+}
+
+function checkRequirements(task, verification) {
+  const req = [...(verification?.checks ?? []), ...(verification?.assertions ?? [])];
+  if (task.edit) req.push({ name: "featureEdit", status: "unverified", reason: "No common prebuilt feature state was seeded; the fixture edit and feature identity were not established." });
+  if (task.export) req.push({ name: `nativeExport:${task.export.format}`, status: "unverified", reason: "Harness STEP is an independent geometry artifact; this does not certify the agent's requested native export format or round trip." });
+  if (task.print) req.push({ name: "printability", status: "unverified", reason: "FreeCAD STEP geometry checks do not certify slicer or print-analysis requirements." });
+  if (["unverified", "error"].includes(verification?.status) && !req.some((item) => item.name === "geometry")) {
+    req.unshift({ name: "geometry", status: "unverified", reason: verification?.reason ?? "No independently verified STEP geometry." });
+  }
+  return req;
+}
+
+const GEOMETRY_CHECK_KINDS = new Set(["geometry", "bbox", "volume", "volumeRel", "valid", "bodies", "clearance", "noInterference"]);
+const UNMEASURED_AGENT_STATUSES = new Set(["mcp_error", "mcp_timeout", "provider_error", "timeout"]);
+
+function scoreChecks(checks) {
+  if (checks.some((check) => check.status === "fail")) return "fail";
+  return checks.length && checks.every((check) => check.status === "pass") ? "pass" : "unmeasured";
+}
+
+function candidateScores(agent, verification, requirements) {
+  if (UNMEASURED_AGENT_STATUSES.has(agent.status)) {
+    return { geometry: "unmeasured", agentCompletion: "unmeasured", fullRequirements: "unmeasured" };
+  }
+  const measuredGeometryChecks = (verification?.checks ?? []).filter((check) => GEOMETRY_CHECK_KINDS.has(check.kind));
+  return {
+    geometry: verification?.metrics ? scoreChecks(measuredGeometryChecks) : "unmeasured",
+    agentCompletion: agent.status === "final" && agent.finalEmitted ? "pass" : "fail",
+    fullRequirements: scoreChecks(requirements),
+  };
+}
+
+function metricResult(states, totalTasks, label) {
+  const eligible = states.filter((state) => state === "pass" || state === "fail");
+  if (!eligible.length) return { measured: false, passed: 0, eligible: 0, denominator: 0, totalTasks, passRate: null, reason: `no eligible tasks for ${label}` };
+  const passed = eligible.filter((state) => state === "pass").length;
+  return { measured: true, passed, eligible: eligible.length, denominator: eligible.length, totalTasks, passRate: passed / eligible.length };
+}
+
+function passAtK(attemptsByTask, attemptBudget, k, metric, totalTasks, label) {
+  if (attemptBudget < k) {
+    return { measured: false, passed: 0, eligible: 0, denominator: 0, totalTasks, passRate: null, reason: `attempt budget ${attemptBudget} is below ${k}` };
+  }
+  let eligible = 0;
+  let passed = 0;
+  for (const attempts of attemptsByTask) {
+    const firstK = Array.from({ length: k }, (_, index) => attempts.find((attempt) => attempt.attempt === index + 1)?.scores?.[metric] ?? "unmeasured");
+    const success = firstK.includes("pass");
+    if (!success && !firstK.every((state) => state === "pass" || state === "fail")) continue;
+    eligible++;
+    if (success) passed++;
+  }
+  if (!eligible) return { measured: false, passed: 0, eligible: 0, denominator: 0, totalTasks, passRate: null, reason: `no eligible tasks for ${label}` };
+  return { measured: true, passed, eligible, denominator: eligible, totalTasks, passRate: passed / eligible };
+}
+
+function summarizeEngine(tasks, results, engine, attemptBudget) {
+  const attemptsByTask = tasks.map((task) => results.filter((result) => result.engine === engine && result.taskId === task.id));
+  const metrics = {};
+  for (const [name, field] of [["geometry", "geometry"], ["agentCompletion", "agentCompletion"], ["fullRequirements", "fullRequirements"]]) {
+    metrics[name] = {
+      passAt1: metricResult(attemptsByTask.map((attempts) => attempts.find((attempt) => attempt.attempt === 1)?.scores?.[field] ?? "unmeasured"), tasks.length, `${name} Pass@1`),
+      passAt3: passAtK(attemptsByTask, attemptBudget, 3, field, tasks.length, `${name} Pass@3`),
+      finalSuccess: passAtK(attemptsByTask, attemptBudget, attemptBudget, field, tasks.length, `${name} final success`),
+    };
+  }
+  return metrics;
+}
+
+function summarizeResults(tasks, results, attemptBudget) {
+  return {
+    kreoda: summarizeEngine(tasks, results, "kreoda", attemptBudget),
+    forma: summarizeEngine(tasks, results, "forma", attemptBudget),
+  };
+}
+
+async function writeJson(path, value) {
+  await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+}
+
+async function runCandidate({ engine, task, attempt, settings, provider, binaries, sdkInfo }) {
+  const candidateDir = join(settings.runRoot, task.id, `attempt-${String(attempt).padStart(2, "2")}`, engine);
+  const sessionDir = join(candidateDir, "session");
+  await mkdir(candidateDir, { recursive: true });
+  await mkdir(sessionDir, { recursive: false });
+  if ((await readdir(sessionDir)).length) throw Object.assign(new Error("new attempt directory was not empty"), { code: "DIR_NOT_EMPTY" });
+  const localSettings = { ...settings, sessionDir };
+  const common = { systemPrompt: SYSTEM_PROMPT, prompt: task.prompt, temperature: 0, iterations: settings.iterations, maxTokensPerTurn: settings.maxTokens };
+  const assertions = taskAssertions(task);
+  const configuration = {
+    schema: "paired-cad-config/v1", engine, model: provider.model, common,
+    task: { id: task.id, title: task.title, category: task.category, difficulty: task.difficulty, holdout: Boolean(task.holdout) },
+    assertions,
+    attempt, timeoutMs: settings.timeoutMs, formaRevision: PINNED_FORMA,
+    formaSourceRevisionVerified: settings.formaSourceRevisionVerified,
+    providerPolicy: { retries: 0, perRequestTimeoutMs: settings.timeoutMs },
+    sdk: sdkInfo, binaries, initialState: { sessionDirectoryEmpty: true, projectFilePresent: false },
+  };
+  let client = null;
+  let server = null;
+  let serverTools = [];
+  let stderrByteCount = 0;
+  let agent = { status: "mcp_error", error: null, finalEmitted: false, toolCalls: 0, elapsedMs: 0, usage: { inputTokens: null, outputTokens: null, reasoningTokens: null, totalTokens: null }, turns: [], toolSchema: [], llmToolSchema: [] };
+  let harnessExport = { status: "unverified", reason: "MCP server unavailable" };
+  let stepPath;
+  try {
+    server = await connectMcp(engine, localSettings);
+    client = server.client;
+    const listing = await listServerTools(client, settings.timeoutMs);
+    serverTools = (listing.tools ?? []).map(removeOutputFields);
+    if (!serverTools.length) throw Object.assign(new Error("MCP server returned no tools"), { code: "MCP_TOOLS" });
+    agent = await runAgent({ engine, task, attempt, settings, provider, client, serverTools, sessionDir });
+  } catch (error) {
+    agent.status = error?.code === "MCP_TIMEOUT" ? "mcp_timeout" : "mcp_error";
+    agent.error = jsonLogError(error);
+  }
+  if (client) {
+    try {
+      const harnessDir = await mkdtemp(join(sessionDir, "harness-export-"));
+      if ((await readdir(harnessDir)).length) throw Object.assign(new Error("new harness export directory is not empty"), { code: "HARNESS_DIR_NOT_EMPTY" });
+      if (!isWithin(await realpath(sessionDir), await realpath(harnessDir))) throw Object.assign(new Error("harness export directory escaped the session"), { code: "HARNESS_DIR_ESCAPE" });
+      stepPath = join(harnessDir, "scene.step");
+      const args = engine === "kreoda"
+        ? { format: "step", path: stepPath, verify: true }
+        : { path: stepPath, scene: true };
+      const response = await safeToolCall(client, "export", args, settings.timeoutMs);
+      const result = mcpContent(response).value;
+      harnessExport = { status: response.isError ? "error" : "requested", isError: response.isError === true, result };
+    } catch (error) {
+      harnessExport = { status: "error", reason: jsonLogError(error).message };
+    }
+  }
+  if (client) await client.close().catch(() => {});
+  if (server) stderrByteCount = server.stderrBytes();
+  let verification = { status: "unverified", reason: "harness STEP export did not create an artifact", metrics: null };
+  if (stepPath && existsSync(stepPath)) {
+    try {
+      const artifactPath = await realpath(stepPath);
+      if (!isWithin(await realpath(dirname(stepPath)), artifactPath)) throw Object.assign(new Error("harness STEP artifact escaped its export directory"), { code: "HARNESS_ARTIFACT_ESCAPE" });
+      const artifact = await stat(artifactPath);
+      if (!artifact.isFile() || artifact.size === 0) throw Object.assign(new Error("harness STEP export did not create a nonempty file"), { code: "HARNESS_ARTIFACT" });
+      verification = await runVerifier(settings, artifactPath, task.edit?.expect ?? task.checks ?? [], task.id, assertions);
+    }
+    catch (error) { verification = { status: "error", reason: jsonLogError(error).message, metrics: null }; }
+  }
+  const requirements = checkRequirements(task, verification);
+  const scores = candidateScores(agent, verification, requirements);
+  const candidateResult = {
+    schema: "paired-cad-result/v1", engine, taskId: task.id, attempt,
+    agent: { status: agent.status, error: agent.error, finalEmitted: agent.finalEmitted, toolCalls: agent.toolCalls, elapsedMs: agent.elapsedMs, usage: agent.usage },
+    harnessExport, independentGeometry: verification, requirements, scores,
+    provenance: { configuration: "config.json", trace: "trace.json" },
+    mcpServerStderrBytes: stderrByteCount,
+  };
+  const trace = {
+    schema: "paired-cad-trace/v1", engine, task: { id: task.id, title: task.title }, attempt,
+    common, assertions, model: provider.model, status: agent.status, error: agent.error,
+    finalEmitted: agent.finalEmitted, toolCalls: agent.toolCalls, elapsedMs: agent.elapsedMs, usage: agent.usage,
+    turns: agent.turns, toolSchemas: agent.toolSchema, llmToolSchema: agent.llmToolSchema, harnessExport, independentGeometry: verification, requirements, scores,
+  };
+  await writeJson(join(candidateDir, "config.json"), configuration);
+  await writeJson(join(candidateDir, "trace.json"), trace);
+  await writeJson(join(candidateDir, "result.json"), candidateResult);
+  return candidateResult;
+}
+
+async function setup(options) {
+  if (!options.out) throw Object.assign(new Error("--out is required; choose a directory inside the workspace .codex/tmp"), { code: "OUTPUT_ROOT" });
+  const parent = resolve(options.out);
+  if (!isWithin(OUTPUT_ROOT, parent)) throw Object.assign(new Error("--out must be inside the workspace .codex/tmp directory"), { code: "OUTPUT_ROOT" });
+  await mkdir(OUTPUT_ROOT, { recursive: true });
+  const outputRootReal = await realpath(OUTPUT_ROOT);
+  const workspaceRootReal = await realpath(WORKSPACE_ROOT);
+  if (!isWithin(workspaceRootReal, outputRootReal)) throw Object.assign(new Error("workspace .codex/tmp resolves outside the workspace"), { code: "OUTPUT_ROOT" });
+  let existing = parent;
+  while (!existsSync(existing) && existing !== OUTPUT_ROOT) existing = dirname(existing);
+  if (!isWithin(outputRootReal, await realpath(existing))) throw Object.assign(new Error("--out resolves outside the workspace .codex/tmp directory"), { code: "OUTPUT_ROOT" });
+  await mkdir(parent, { recursive: true });
+  const parentReal = await realpath(parent);
+  if (!isWithin(outputRootReal, parentReal)) throw Object.assign(new Error("--out resolves outside the workspace .codex/tmp directory"), { code: "OUTPUT_ROOT" });
+  const provider = providerConfig();
+  const kreodaCli = resolve(options["kreoda-cli"] ?? join(ROOT, "packages", "agent", "bin", "kreoda.mjs"));
+  const formaMcp = resolve(options["forma-mcp"] ?? "");
+  const freecadPython = resolve(options["freecad-python"] ?? "");
+  const sdkNodeModules = resolve(options["sdk-node-modules"] ?? "");
+  if (!existsSync(kreodaCli)) throw Object.assign(new Error("Kreoda CLI was not found; pass --kreoda-cli"), { code: "KREODA_CLI" });
+  for (const [name, path] of [["--forma-mcp", formaMcp], ["--freecad-python", freecadPython], ["--sdk-node-modules", sdkNodeModules]]) {
+    if (!path || !existsSync(path)) throw Object.assign(new Error(`${name} path is required and must exist`), { code: "RUNTIME_PATH" });
+  }
+  const sdkPackage = basename(sdkNodeModules) === "sdk" ? sdkNodeModules : join(sdkNodeModules, "@modelcontextprotocol", "sdk");
+  const sdkManifest = JSON.parse(await readFile(join(sdkPackage, "package.json"), "utf8"));
+  if (sdkManifest.name !== "@modelcontextprotocol/sdk") throw Object.assign(new Error("SDK path must contain @modelcontextprotocol/sdk"), { code: "SDK_PATH" });
+  const corePath = await findCorePath(kreodaCli, options["kreoda-core"]);
+  const stepVerifier = join(HERE, "bench-compare-step.py");
+  const identities = {
+    node: await fileIdentity(process.execPath), kreodaCli: await fileIdentity(kreodaCli), kreodaCore: await fileIdentity(corePath),
+    formaMcp: await fileIdentity(formaMcp), freecadPython: await fileIdentity(freecadPython),
+    runner: await fileIdentity(fileURLToPath(import.meta.url)), stepVerifier: await fileIdentity(stepVerifier),
+    assemblyVerifier: await fileIdentity(join(HERE, "bench_step_assembly.py")),
+    compiledBenchTasks: await fileIdentity(join(ROOT, "packages", "agent", "dist", "bench", "tasks.js")),
+  };
+  const kreodaProvenance = kreodaCheckoutProvenance();
+  let sourceRevisionVerified = false;
+  if (options["forma-source"]) {
+    let commit = "";
+    try { commit = execFileSync("git", ["-C", resolve(options["forma-source"]), "rev-parse", "HEAD"], { encoding: "utf8", windowsHide: true }).trim(); }
+    catch { throw Object.assign(new Error("Forma source revision could not be read"), { code: "FORMA_SOURCE" }); }
+    if (commit !== PINNED_FORMA) throw Object.assign(new Error("Forma source does not match the pinned commit"), { code: "FORMA_REVISION" });
+    sourceRevisionVerified = true;
+  }
+  const sdkPackageInfo = { name: sdkManifest.name, version: sdkManifest.version, packageJson: await fileIdentity(join(sdkPackage, "package.json")) };
+  const attempts = positiveInt(options.attempts, DEFAULTS.attempts, "attempts");
+  const iterations = positiveInt(options.iterations, DEFAULTS.iterations, "iterations");
+  const maxTokens = positiveInt(options["max-tokens"], DEFAULTS.maxTokens, "max-tokens");
+  const timeoutMs = positiveInt(options["timeout-ms"], DEFAULTS.timeoutMs, "timeout-ms");
+  const runId = `paired-${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}`;
+  const runRoot = join(parentReal, runId);
+  await mkdir(runRoot, { recursive: false });
+  const settings = { kreodaCli, formaMcp, freecadPython, sdkPackage, stepVerifier, corePath, childEnv: safeChildEnv(corePath), attempts, iterations, maxTokens, timeoutMs, runRoot, formaSourceRevisionVerified: sourceRevisionVerified };
+  return { provider, settings, binaries: identities, kreodaProvenance, sdkInfo: sdkPackageInfo, runId };
+}
+
+async function main() {
+  let options;
+  try { options = parseArgs(process.argv.slice(2)); }
+  catch (error) { log("argument_error", jsonLogError(Object.assign(error, { code: "ARGUMENTS" })), "error"); process.exitCode = 2; return; }
+  if (options.help) { process.stdout.write(usage()); return; }
+  if (options.list) {
+    const categories = [...new Set(BENCH_TASKS.map((task) => task.category))];
+    process.stdout.write(`${JSON.stringify({ count: BENCH_TASKS.length, categories, tasks: BENCH_TASKS.map(({ id, title, category, difficulty, holdout }) => ({ id, title, category, difficulty, holdout: Boolean(holdout) })) }, null, 2)}\n`);
+    return;
+  }
+  if (!BENCH_TASKS.length) throw Object.assign(new Error("compiled BENCH_TASKS is empty"), { code: "TASKS" });
+  const selected = options.only.length ? BENCH_TASKS.filter((task) => options.only.includes(task.id)) : BENCH_TASKS;
+  const prepared = await setup(options);
+  const { provider, settings, binaries, kreodaProvenance, sdkInfo, runId } = prepared;
+  const suiteConfig = {
+    schema: "paired-cad-suite/v1", runId, formaRevision: PINNED_FORMA, formaSourceRevisionVerified: settings.formaSourceRevisionVerified,
+    model: provider.model, temperature: 0, attempts: settings.attempts, iterations: settings.iterations, maxTokensPerTurn: settings.maxTokens,
+    timeoutMs: settings.timeoutMs, provider: "OpenAI-compatible (environment values withheld)", sdk: sdkInfo, binaries, kreodaCheckout: kreodaProvenance,
+    taskCount: selected.length, taskIds: selected.map((task) => task.id),
+    scoring: "Separate measurable geometry, agent FINAL completion, and complete task requirements; Pass@k uses 1-based attempt ordinals and reports eligible denominators.",
+  };
+  await writeJson(join(settings.runRoot, "config.json"), suiteConfig);
+  log("suite_started", { runId, taskCount: selected.length, attempts: settings.attempts, iterations: settings.iterations, model: provider.model });
+  const results = [];
+  for (const task of selected) {
+    for (let attempt = 1; attempt <= settings.attempts; attempt++) {
+      const order = attempt % 2 ? ["kreoda", "forma"] : ["forma", "kreoda"];
+      for (const engine of order) {
+        log("candidate_started", { taskId: task.id, attempt, engine });
+        try {
+          const result = await runCandidate({ engine, task, attempt, settings, provider, binaries, sdkInfo });
+          results.push(result);
+          log("candidate_completed", { taskId: task.id, attempt, engine, agentStatus: result.agent.status, finalEmitted: result.agent.finalEmitted, toolCalls: result.agent.toolCalls, geometryStatus: result.independentGeometry.status });
+        } catch (error) {
+          const failure = { taskId: task.id, attempt, engine, error: jsonLogError(error) };
+          results.push(failure);
+          log("candidate_error", failure, "error");
+        }
+      }
+    }
+  }
+  const report = { schema: "paired-cad-report/v1", config: suiteConfig, results, summary: summarizeResults(selected, results, settings.attempts) };
+  await writeJson(join(settings.runRoot, "report.json"), report);
+  log("suite_completed", { runId, candidates: results.length, report: "report.json" });
+  process.stdout.write(`${JSON.stringify({ type: "summary", runId, candidates: results.length, report: "report.json" })}\n`);
+}
+
+main().catch((error) => {
+  log("fatal_error", jsonLogError(error), "error");
+  process.exitCode = 2;
+});

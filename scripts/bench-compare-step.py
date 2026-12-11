@@ -1,0 +1,198 @@
+#!/usr/bin/env python
+"""Independent FreeCAD checks for a harness-produced STEP artifact."""
+
+import argparse
+import json
+import math
+import re
+
+from bench_step_assembly import measure_assembly
+
+
+def number(value):
+    try:
+        value = float(value)
+        return value if math.isfinite(value) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def check_row(name, kind, status, expected=None, actual=None, reason=None, **extra):
+    row = {"name": name, "kind": kind, "status": status}
+    if expected is not None:
+        row["expected"] = expected
+    if actual is not None:
+        row["actual"] = actual
+    if reason:
+        row["reason"] = reason
+    row.update(extra)
+    return row
+
+
+def verify_check(check, index, metrics):
+    kind = check.get("kind")
+    expected = check.get("value")
+    tolerance = number(check.get("tol"))
+    if kind == "bbox":
+        actual = metrics["extentsMm"]
+        tolerance = 0.5 if tolerance is None else tolerance
+        usable = isinstance(expected, list) and len(expected) == 3 and all(number(v) is not None for v in expected) and all(number(v) is not None for v in actual)
+        ok = usable and all(abs(a - float(e)) <= tolerance for a, e in zip(actual, expected))
+        return check_row(f"{kind}:{index}", kind, "pass" if ok else "fail" if usable else "unverified", expected, actual, toleranceMm=tolerance)
+    if kind in ("volume", "volumeRel"):
+        actual = metrics["volumeMm3"]
+        expected = number(expected)
+        tolerance = (0.01 if kind == "volumeRel" else 0.5) if tolerance is None else tolerance
+        error = abs(actual - expected) if expected is not None and actual is not None else None
+        if kind == "volumeRel":
+            error = error / abs(expected) if error is not None and expected else None
+        ok = error is not None and error <= tolerance
+        return check_row(f"{kind}:{index}", kind, "pass" if ok else "fail" if error is not None else "unverified", expected, actual, tolerance=tolerance, error=error)
+    if kind == "valid":
+        expected = True if expected is None else bool(expected)
+        actual = metrics["valid"]
+        return check_row(f"{kind}:{index}", kind, "pass" if actual == expected else "fail", expected, actual)
+    if kind == "bodies":
+        actual = metrics["bodyCount"]
+        if actual is None:
+            return check_row(f"{kind}:{index}", kind, "unverified", expected, reason=metrics.get("bodyCountReason", "FreeCAD could not count imported STEP parts"))
+        ok = number(expected) is not None and actual == int(float(expected))
+        return check_row(f"{kind}:{index}", kind, "pass" if ok else "fail", expected, actual, basis=metrics["bodyCountBasis"])
+    if kind in ("clearance", "noInterference"):
+        assembly = metrics["assembly"]
+        if kind == "noInterference":
+            actual = assembly["noInterference"]
+            status = "unverified" if actual is None else "pass" if actual else "fail"
+            return check_row(f"{kind}:{index}", kind, status, True, actual, reason=assembly.get("reason"))
+        actual = 0.0 if assembly["noInterference"] is False else assembly["minimumSurfaceDistanceMm"]
+        expected = number(expected)
+        tolerance = 0.05 if tolerance is None else tolerance
+        usable = expected is not None and actual is not None and assembly["noInterference"] is not None
+        status = "unverified" if not usable else "pass" if abs(actual - expected) <= tolerance else "fail"
+        return check_row(f"{kind}:{index}", kind, status, expected, actual, reason=assembly.get("reason"), toleranceMm=tolerance)
+    reasons = {
+        "holeCount": "STEP topology does not reliably identify intended holes.",
+        "holeDiameter": "STEP topology does not reliably identify intended hole features.",
+        "thickness": "This verifier does not independently measure wall thickness.",
+        "exportRoundTrip": "The harness STEP export does not prove the requested native-format round trip.",
+    }
+    return check_row(f"{kind or 'unknown'}:{index}", kind or "unknown", "unverified", expected, reason=reasons.get(kind, "No independent FreeCAD check is implemented for this requirement."))
+
+
+def verify_assertion(expression, phase, index, metrics, source_applies_to_result=True):
+    name = f"assertion:{phase}:{index}"
+    if phase == "source" and not source_applies_to_result:
+        return check_row(name, "sourceAssertion", "unverified", expression, reason="The original source fixture was not seeded; its preconditions do not describe the edited result.")
+    if phase == "edit":
+        return check_row(name, "sourceAssertion", "unverified", expression, reason="The shared incremental fixture was not seeded or edited.")
+    text = str(expression).strip()
+    if metrics["solidCount"] != 1:
+        return check_row(name, "sourceAssertion", "unverified", expression, reason="STEP import does not identify the source assertion's part.")
+    if re.fullmatch(r"valid\s*\(\s*[A-Za-z_]\w*\s*\)", text, re.I):
+        return check_row(name, "sourceAssertion", "pass" if metrics["valid"] else "fail", expression, metrics["valid"], reason="Checked from the imported STEP B-Rep.")
+    dimensions = {"width": 0, "depth": 1, "height": 2}
+    literal = r"([+-]?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)"
+    identifier = r"\(\s*[A-Za-z_]\w*\s*\)"
+    near = re.fullmatch(rf"near\s*\(\s*(width|depth|height)\s*{identifier}\s*,\s*{literal}\s*(?:mm)?\s*,\s*{literal}\s*\)", text, re.I)
+    equal = re.fullmatch(rf"(width|depth|height)\s*{identifier}\s*==\s*{literal}\s*(?:mm)?", text, re.I)
+    match = near or equal
+    if match:
+        axis = dimensions[match.group(1).lower()]
+        expected = number(match.group(2))
+        tolerance = number(match.group(3)) if near else 1e-6
+        actual = metrics["extentsMm"][axis]
+        usable = actual is not None and expected is not None and tolerance is not None and tolerance >= 0
+        ok = usable and abs(actual - expected) <= tolerance
+        return check_row(name, "sourceAssertion", "pass" if ok else "fail" if usable else "unverified", expression, actual, reason="Checked from FreeCAD STEP extents.", toleranceMm=tolerance)
+    volume = re.fullmatch(rf"volume\s*{identifier}\s*(==|>=|>|<=|<)\s*{literal}", text, re.I)
+    if volume:
+        operator, raw_expected = volume.groups()
+        expected = number(raw_expected)
+        actual = metrics["volumeMm3"]
+        if actual is None or expected is None:
+            return check_row(name, "sourceAssertion", "unverified", expression, reason="Volume or requirement is not finite.")
+        ok = {"==": lambda: abs(actual - expected) <= 1e-6, ">=": lambda: actual >= expected, ">": lambda: actual > expected, "<=": lambda: actual <= expected, "<": lambda: actual < expected}[operator]()
+        return check_row(name, "sourceAssertion", "pass" if ok else "fail", expression, actual, reason="Checked from FreeCAD STEP volume.")
+    return check_row(name, "sourceAssertion", "unverified", expression, reason="Assertion is not independently established by measured STEP dimensions, volume, or validity.")
+
+
+def verify(path, task_id, checks, assertions):
+    import FreeCAD
+    import Import
+    import Part
+
+    shape = Part.read(path)
+    if shape is None or shape.isNull():
+        raise ValueError("STEP importer returned an empty shape")
+    solids = list(shape.Solids)
+    valid = bool(shape.isValid() and solids and all(solid.isValid() for solid in solids))
+    box = shape.BoundBox
+    extents = [number(box.XLength), number(box.YLength), number(box.ZLength)]
+    volume = number(shape.Volume)
+
+    body_count = None
+    body_count_reason = None
+    document = FreeCAD.newDocument("PairedStepVerifier")
+    try:
+        Import.insert(path, document.Name)
+        imported = [obj for obj in document.Objects if hasattr(obj, "Shape") and not obj.Shape.isNull()]
+        body_count = len(imported)
+        if not imported:
+            body_count_reason = "FreeCAD imported no shape-bearing STEP objects."
+    except Exception as error:
+        body_count_reason = f"FreeCAD STEP object import failed ({type(error).__name__})."
+    finally:
+        FreeCAD.closeDocument(document.Name)
+
+    metrics = {
+        "units": "mm",
+        "extentsMm": extents,
+        "volumeMm3": volume,
+        "valid": valid,
+        "solidCount": len(solids),
+        "bodyCount": body_count,
+        "bodyCountBasis": "Count of shape-bearing objects created by FreeCAD STEP import; feature history is not preserved by STEP.",
+    }
+    if body_count_reason:
+        metrics["bodyCountReason"] = body_count_reason
+    if any(check.get("kind") in ("clearance", "noInterference") for check in checks):
+        metrics["assembly"] = measure_assembly(solids)
+    rows = [check_row("geometry", "geometry", "pass" if valid else "fail", "valid nonempty solid B-Rep", {"valid": valid, "solidCount": len(solids)})]
+    rows.extend(verify_check(check, index + 1, metrics) for index, check in enumerate(checks if isinstance(checks, list) else []))
+    assertion_rows = []
+    for phase in ("source", "edit"):
+        expressions = assertions.get(phase, []) if isinstance(assertions, dict) else []
+        source_applies = assertions.get("sourceAppliesToResult", True) if isinstance(assertions, dict) else True
+        assertion_rows.extend(verify_assertion(value, phase, index + 1, metrics, source_applies) for index, value in enumerate(expressions))
+    all_rows = rows + assertion_rows
+    status = "fail" if any(row["status"] == "fail" for row in all_rows) else "unverified" if any(row["status"] == "unverified" for row in all_rows) else "pass"
+    return {
+        "schema": "freecad-step-verification/v1",
+        "taskId": task_id,
+        "freecadVersion": ".".join(FreeCAD.Version()[:3]),
+        "status": status,
+        "metrics": metrics,
+        "checks": rows,
+        "assertions": assertion_rows,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("step_path")
+    parser.add_argument("--task-id", required=True)
+    parser.add_argument("--checks-json", default="[]")
+    parser.add_argument("--assertions-json", default="{}")
+    args = parser.parse_args()
+    try:
+        result = verify(args.step_path, args.task_id, json.loads(args.checks_json), json.loads(args.assertions_json))
+        code = 0
+    except Exception as error:
+        result = {"schema": "freecad-step-verification/v1", "taskId": args.task_id, "status": "error", "reason": f"{type(error).__name__}: FreeCAD could not verify the STEP artifact."}
+        code = 1
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
