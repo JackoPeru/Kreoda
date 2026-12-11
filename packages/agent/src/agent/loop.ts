@@ -203,7 +203,9 @@ export class AutonomousAgent {
       "",
       specText("workflow"),
       "",
-      specText("kml"),
+      'KML primitives: box(width,depth,height), cylinder(radius,height), sphere(radius). Use spec topic "kml" for the full language.',
+      'Use spec topic "assertions" for deterministic checks. Start with this KML form:',
+      specText("assertions"),
       "",
       specText("limits"),
     ].join("\n");
@@ -369,13 +371,19 @@ async function executeTool(workspace: Workspace, name: string, args: Record<stri
         save: args["save"] !== false,
         verifyExports: true,
       });
+      const warnings = [...report.warnings];
+      if (report.ok && report.asserts.length === 0) {
+        warnings.push("No KML asserts executed. Use spec topic assertions for examples.");
+      }
+      if (report.staged) warnings.push("Staged. Commit still pending.");
       return {
         ok: report.ok,
         committed: report.committed,
+        ...(report.staged ? { staged: true } : {}),
         revision: report.revision,
         asserts: report.asserts,
         symbols: report.symbols,
-        warnings: report.warnings,
+        warnings,
         exports: report.exports.map((e) => ({ path: e.path, format: e.format, ok: e.verification?.ok, failed: e.verification?.checks.filter((c) => !c.ok) })),
         renders: report.renders,
         error: report.error,

@@ -7,7 +7,14 @@ import { Workspace } from "../api/workspace.js";
 import { findCoreBinary } from "../core/locate.js";
 import { checkMeshForPrint, meshStats, PRINT_PROFILES } from "../quality/print.js";
 import { AutonomousAgent, extractRequirements } from "../agent/loop.js";
-import { ScriptedProvider } from "../agent/provider.js";
+import { ScriptedProvider, type ChatMessage, type ChatProvider } from "../agent/provider.js";
+import { specText } from "../spec/catalog.js";
+
+function assertionExample(): string {
+  const match = specText("assertions").match(/```kml\s*\n([\s\S]*?)\n```/i);
+  assert.ok(match, "spec('assertions') should expose an executable KML example");
+  return match[1]!;
+}
 
 function cubeMesh(size = 10) {
   const s = size / 2;
@@ -72,4 +79,104 @@ test("autonomous loop executes a scripted model call and verifies the task", asy
   assert.ok(result.compliance.some((c) => c.requirement.includes("20x20x20") && c.status === "pass"));
   await w.close();
   rmSync(dir, { recursive: true, force: true });
+});
+
+test("assertion spec example executes on OCCT and failed assert rolls back", async () => {
+  const example = assertionExample();
+  const dir = mkdtempSync(join(tmpdir(), "kreoda-agent-assertions-"));
+  const w = new Workspace({ projectPath: join(dir, "assertions.icad"), workDir: dir, coreBinary: findCoreBinary() });
+  await w.open();
+  try {
+    const passed = await w.evaluate(example);
+    assert.equal(passed.ok, true, JSON.stringify(passed));
+    assert.equal(passed.committed, true, JSON.stringify(passed));
+    assert.ok(passed.asserts.length >= 5, JSON.stringify(passed.asserts));
+    assert.ok(passed.asserts.every((item) => item.ok), JSON.stringify(passed.asserts));
+
+    const failed = await w.evaluate([
+      "kml 1",
+      "units(mm)",
+      "set body.width = 101",
+      "assert valid(body)",
+      "assert near(width(body), 99, 0.01)",
+    ].join("\n"), { incremental: true });
+    assert.equal(failed.ok, false, JSON.stringify(failed));
+    assert.equal(failed.error?.code, "KML_ASSERT_FAILED", JSON.stringify(failed));
+    assert.ok(failed.asserts.some((item) => !item.ok), JSON.stringify(failed.asserts));
+    assert.equal((await w.refresh()).revision, passed.revision, "failed assertion must not advance committed revision");
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("scripted provider sees compact assertion guidance and discovers assertion topic", async () => {
+  const example = assertionExample();
+  const dir = mkdtempSync(join(tmpdir(), "kreoda-agent-prompt-"));
+  const w = new Workspace({ projectPath: join(dir, "prompt.icad"), workDir: dir, coreBinary: findCoreBinary() });
+  await w.open();
+  try {
+    const scripted = new ScriptedProvider([
+      { tool: "spec", args: { topic: "assertions" } },
+      { tool: "model", args: { script: example } },
+    ]);
+    const calls: { messages: ChatMessage[]; tools: unknown[] }[] = [];
+    const provider: ChatProvider = {
+      id: scripted.id,
+      model: scripted.model,
+      async chat(messages, tools) {
+        calls.push({ messages: [...messages], tools });
+        return scripted.chat();
+      },
+    };
+    const result = await new AutonomousAgent({
+      task: "Create a 100 × 50 × 20 mm box with exact dimensions and a valid solid",
+      workspace: w,
+      provider,
+      maxIterations: 4,
+    }).run();
+
+    const system = calls[0]?.messages.find((message) => message.role === "system")?.content ?? "";
+    assert.ok(system.includes(example), "initial system guidance should include the catalog example");
+    assert.match(system, /spec.{0,30}assertions/i);
+    assert.equal(system.includes("Surface ops:"), false, "full KML reference should stay behind spec topics");
+    assert.equal(calls[0]?.tools.length, 5);
+    assert.ok(calls[0]?.tools.some((tool) => (tool as { name?: string }).name === "spec"));
+    const specResult = calls[1]?.messages.find((message) => message.role === "tool")?.content ?? "";
+    assert.match(specResult, /assert valid\(body\)/);
+    assert.equal(result.status, "completed", JSON.stringify(result));
+    assert.equal(result.ok, true, JSON.stringify(result.compliance));
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("model warns when an assert-free result is staged, without calling it committed", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "kreoda-agent-staged-"));
+  const w = new Workspace({ projectPath: join(dir, "staged.icad"), workDir: dir, coreBinary: findCoreBinary() });
+  await w.open();
+  try {
+    const provider = new ScriptedProvider([
+      { tool: "transaction", args: { action: "begin" } },
+      { tool: "model", args: { script: "kml 1\nunits(mm)\nbody = box(10, 10, 10)\n" } },
+    ]);
+    const result = await new AutonomousAgent({
+      task: "Create a 10 × 10 × 10 mm box",
+      workspace: w,
+      provider,
+      maxIterations: 2,
+    }).run();
+    const modelTool = result.transcript.find((item) => item.role === "tool" && item.content.includes("\"staged\":true"));
+    assert.ok(modelTool, JSON.stringify(result.transcript));
+    const toolResult = JSON.parse(modelTool.content) as { committed: boolean; staged?: boolean; warnings: string[] };
+    assert.equal(toolResult.committed, false);
+    assert.equal(toolResult.staged, true);
+    assert.ok(toolResult.warnings.some((warning) => /no KML asserts executed/i.test(warning)), JSON.stringify(toolResult));
+    assert.ok(toolResult.warnings.some((warning) => /commit still pending/i.test(warning)), JSON.stringify(toolResult));
+    assert.notEqual(result.status, "completed");
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

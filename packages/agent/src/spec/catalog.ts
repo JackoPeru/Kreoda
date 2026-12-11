@@ -11,18 +11,33 @@ Surface ops: profile |> surface_extrude(d=), surface_revolve(angle=), surface_lo
 Thread: cylinder(minorDiameter/2,length) |> thread(major=10,pitch=1.5,length=6) - native swept helical B-Rep with ISO metric basic-profile geometry and ISO-derived flats and depths; threaded_rod/threaded_hole are square-thread approximations.
 Sketch placement: polygon(points,plane=xy,offset=20) and polyline(points,plane,offset=) create a datum-offset sketch; offset follows the plane normal (XY:+Z, XZ:-Y, YZ:+X).
 Selectors: faces.top|bottom|side|planar|cylindrical(d=)|parallel_to(axis.z); edges.vertical|horizontal|outer|circular|top|bottom|parallel_to(axis.z); holes(d=)
-Assertions (mandatory, roll back on failure): valid(s), volume(s), width/height/depth(s), bbox(s), thickness(s), diameter(sel), hole_count(s), distance(a,b), clearance(a,b), no_interference(a,b), symmetry(s,axis.x), near(a,b,tol), mass(s,density)
+Use assert before each mandatory check. A failed assertion rolls back the transaction. Checks: valid(s), volume(s), width/height/depth(s), bbox(s), thickness(s), diameter(sel), hole_count(s), distance(a,b), clearance(a,b), no_interference(a,b), symmetry(s,axis.x), near(a,b,tol), mass(s,density)
 Edit one parameter without rebuilding: set body.width = 120   |   set h1.diameter = 5
 Labels: ... |> hole(d=4) @h1
 Exports: export(body,"part.step") (icad step stl 3mf obj gltf glb)
 Render: render(body,path="preview.png",views=["iso","front","top","right"],width=1200,height=800)
 Functions: fn plate(w,d,t=3) { p = box(w,d,t) return p }
 Repeats: for i in 0..3 { ... }
-Comments: # or //. Header: kml 1.`;
+Comments: # or //. Optional header on its own line: \`kml 1\`.`;
 
 export const TOPICS: Record<string, string> = {
   overview: CORE_SPEC,
   kml: CORE_SPEC,
+  assertions: [
+    "KML ASSERTIONS",
+    "Use assert followed by a Boolean expression. Measurement calls alone perform no assertion.",
+    "Set explicit tolerances with near(actual, expected, tolerance). A failed mandatory assert rolls back its transaction.",
+    "```kml",
+    "kml 1",
+    "units(mm)",
+    "body = box(100, 50, 20)",
+    "assert valid(body)",
+    "assert near(width(body), 100, 0.01)",
+    "assert near(depth(body), 50, 0.01)",
+    "assert near(height(body), 20, 0.01)",
+    "assert near(volume(body), 100000, 0.1)",
+    "```",
+  ].join("\n"),
   selectors: `SEMANTIC SELECTORS (resolved through persistent topology, never array indices)
 faces.top|bottom: plane normal +Z/-Z, highest/lowest centroid
 faces.side: vertical planar faces; faces.planar|cylindrical|spherical|conical|toric
@@ -64,7 +79,7 @@ threaded_rod(diameter,pitch,length,...) and threaded_hole(diameter,pitch,depth,b
 4 Re-run mandatory assertions; only a committed revision is success.
 5 export with verification; render only when a human or multimodal model needs it.`,
   limits: `HONEST LIMITS
-- External/internal threads are declared square-thread approximations with stepped flanks; exact ISO V-threads are not implemented. Gear flanks are a declared trapezoidal approximation.
+- Native thread uses the ISO metric basic profile. Square-thread generators use stepped flanks. Gear flanks use a trapezoidal approximation.
 - Hidden-line removal in blueprints is raster-approximate.
 - Overhang/bridge/stability checks are heuristics; the slicer remains authoritative.
 - Standalone MCP owns one headless document; live Desktop/Quest co-editing uses the existing authenticated session bridge, not this process.
@@ -74,7 +89,7 @@ threaded_rod(diameter,pitch,length,...) and threaded_hole(diameter,pitch,depth,b
 export const MCP_TOOLS = [
   {
     name: "model",
-    description: "Run atomic KML model/edits; asserts and optional analysis.",
+    description: "Run atomic KML model/edits; asserts and optional analysis. Example: `body = box(10,10,10)`.",
     inputSchema: {
       type: "object",
       properties: {
