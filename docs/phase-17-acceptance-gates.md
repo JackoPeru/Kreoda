@@ -38,6 +38,27 @@ A claim is listed as PASS only with a command/run in this session.
   The official MCP SDK listed five tools, whose compact JSON serialization
   measured 432 `o200k_base` tokens with tiktoken 0.12.0. The internal
   schema proxy measured 995.
+- The headless workspace at `d1f3dde` reopened its editable KML state directly
+  from ICAD, preserving the feature ID through a parameter edit. The
+  migration probe also verified checkpoint recovery and byte-for-byte
+  preservation of the live ICAD after a failed rebuild.
+  [Ubuntu workflow](https://github.com/JackoPeru/Kreoda/actions/runs/48868163993)
+- The real Windows Desktop, OCCT and official MCP SDK passed 4/4 hidden
+  Electron cases at `c366dec`. An authenticated WebSocket peer saw one
+  committed update for two staged changes. One Desktop Undo removed both.
+  The peer never received the staged geometry or the failed assertion.
+- The Windows headless bundle at `7f752aa` ran from a separate working
+  directory with the bundled core. It evaluated a 10 × 20 × 30 mm box,
+  asserted 6000 mm³, reopened the resulting ICAD and validated it.
+  [Linux packaging workflow](https://github.com/JackoPeru/Kreoda/actions/runs/48871077937)
+- Windows Agent finished 65/65 with the real core and a temporary directory
+  reached through a junction at `5ad6c9b`. This covers the failure reproduced
+  on hosted Windows where the temp root used a DOS short path.
+- The comparative harness produced matching 100 × 50 × 20 mm, 100000 mm³
+  STEP solids in both engines with a scripted provider. FreeCAD also
+  distinguished contact, positive gap and volumetric overlap. Its shell
+  section checks at `21b6a0a` accepted the exact and faceted open-shell
+  fixtures and the X49 shell, and rejected a closed top and incorrect walls.
 
 ## Verified software gates
 
@@ -68,14 +89,14 @@ A claim is listed as PASS only with a command/run in this session.
 
 | # | Gate | Why blocked | Consequence |
 |---|---|---|---|
-| 18 | Live autonomous agent benchmark | Flash Next exercised on a single paired task | Full suite success rates are unmeasured |
+| 18 | Live autonomous agent benchmark | Flash Next exercised on a single paired task. Both engines received HTTP 429 before any tool call in the latest Dec 11 paired retry. | Full suite success rates are unmeasured |
 | 19 | Ubuntu Server headless run | Ubuntu 24.04 without display, real OCCT, agent tests and kernel holdout at `5f294e15` | PASS for the tested commit |
 | 20 | External GUI MCP clients (Claude Code/Desktop, Codex, Hermes live) | Official MCP SDK negotiated stdio and verified a real model | Application-specific acceptance remains open |
-| 21 | Live Desktop/Quest co-editing with headless MCP | Standalone server owns a different document by design; live bridge is the existing authenticated Hermes/session path | No simultaneous live-session claim |
+| 21 | Live Desktop/Quest co-editing with headless MCP | Authenticated relay shared one real Desktop document with MCP and an independent WebSocket peer | Desktop co-edit verified. Quest execution is open. |
 | 22 | Real helical threads | Native swept helical B-Rep (`thread`) with ISO metric basic-profile geometry, ISO-derived flats and depths and a crest-advance section test; external/internal square-thread helpers; 60-degree flank regression test passes; tolerance classes/rounded roots not modeled | **PASS (basic profile)** |
 | 23 | Full KML coverage of surface loft/sweep/offset/trim/extend | All native surface commands lowered in KML; dedicated end-to-end tests cover loft, sweep, offset, trim, extend, extrude/thicken and sew (open + solid modes) | PASS |
-| 24 | Physical Desktop/Quest interaction | Hardware/headset not part of this run | Unchanged from prior phases |
-| 25 | Forma same-model head-to-head | Paired single-task pilot with independently verified geometry | Full matched suite pending. [Pilot](benchmarks/paired-pilot-2026-12-05.json) |
+| 24 | Physical Desktop/Quest interaction | Hidden Desktop E2E passed. The headset was unavailable to ADB during this run. | Physical headset acceptance is open. |
+| 25 | Forma same-model head-to-head | Paired single-task pilot with independently verified geometry. The harness additionally verified two scripted candidates and reported HTTP 429 as unmeasured in the live retry. | Full matched suite pending. [Pilot](benchmarks/paired-pilot-2026-12-05.json) |
 
 ## Verdict
 

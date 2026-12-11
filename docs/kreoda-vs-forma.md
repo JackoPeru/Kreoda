@@ -37,7 +37,7 @@ and measurements reproduced in this Windows audit.
 | Schema token evidence | 417 o200k_base tokens measured from SDK 1.32.2 listTools JSON.stringify output. The older 976 kreoda-proxy-v1 count is a separate proxy metric. | 1,005 o200k_base tokens measured with the same SDK and serialization as Kreoda. The Forma gate uses its own measurement procedure. |
 | 3D printing | Kreoda print checks and export paths are part of the headless package. | forma-print is an implemented opt-in addon. It has nine mesh DFM checks, orientation scoring, per-face heatmaps, profiles, 3MF export, CLI, optional stdio MCP tools and dedicated tests. Its DFM and orientation results are mesh-based diagnostics, not physical print guarantees. |
 | Rendering | CPU PNG/SVG paths are available in the headless layer. | CPU PNG/SVG rendering is present in the Forma sources. |
-| Desktop/Quest collaboration | Live clients use the existing authenticated session bridge. The standalone MCP document is not a live co-edit session. | The audited Forma MCP is a standalone mesh scene. No Kreoda-compatible shared session adapter was verified. |
+| Desktop/Quest collaboration | The authenticated Desktop relay passed real shared-document MCP co-edit, staged isolation, and grouped Undo. Physical Quest acceptance is open. | The audited Forma MCP is a standalone mesh scene. No Kreoda-compatible shared session adapter was verified. |
 | License | Kreoda architecture and source remain independent. | Workspace and addon manifests identify GPL-3.0-or-later. |
 
 ## Benchmark evidence
@@ -87,10 +87,10 @@ The build source worktree was at the exact cf4bb4b baseline.
 
 ## Open gates and judgment
 
-The audit reproduced a mixed transaction failure: an implicit model call after
-an explicit begin returns TRANSACTION_BUSY. It also reproduced export errors
-reported after the model commit and found no single filesystem commit for the
-.icad file and its sidecar. These are open integrity gates.
+The initial audit reproduced a mixed transaction failure and found that the
+ICAD file and its editable sidecar saved independently. The follow-up verified
+owned MCP transactions at `b690574`, atomic ICAD state and recovery at
+`d1f3dde`, and the Desktop relay with actual OCCT at `c366dec`.
 
 ## Matched pilot
 
@@ -113,7 +113,13 @@ holdout at commit `5f294e15`. The follow-up corrected both the build
 prerequisites and binary file opening on POSIX.
 [Ubuntu run and evidence](https://github.com/JackoPeru/Kreoda/actions/runs/48798985093)
 
-Overall mission status: **NO-GO**. Full-suite matched comparisons,
-transaction persistence, Codex/Claude/Hermes application acceptance,
-authenticated co-edit and physical headset acceptance remain open.
+The Dec 11 comparative runner independently verified the scripted P01
+fixture on both engines. In its latest live retry, the same Flash Next
+endpoint returned HTTP 429 to both engines before their first tool call.
+Those candidates remain unmeasured. FreeCAD now measures assembly gap and
+interference, and sampled wall and floor dimensions for specified open shells.
+
+Overall mission status remains **NO-GO**. Full-suite matched comparisons,
+Codex/Claude/Hermes application acceptance, and physical Quest acceptance
+remain open.
 [Acceptance gates](phase-17-acceptance-gates.md)
