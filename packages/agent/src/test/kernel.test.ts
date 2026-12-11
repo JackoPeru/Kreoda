@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Workspace } from "../api/workspace.js";
 import { findCoreBinary } from "../core/locate.js";
-import { CoreSession } from "../core/session.js";
+import { COMMAND, CoreError, CoreSession, type CoreResponse } from "../core/session.js";
 
 const core = findCoreBinary();
 
@@ -64,6 +64,239 @@ assert volume(b) == 1mm3
   assert.equal(after.features.length, 0);
   await w.close();
   rmSync(dir, { recursive: true, force: true });
+});
+
+test("workspace reconciles an authoritative stale owner and can begin again", async () => {
+  const { w, dir } = tempWorkspace();
+  try {
+    await w.open();
+    const initial = await w.evaluate("kml 1\nunits(mm)\nbase = box(10, 10, 10)\n", { strict: true, save: true });
+    assert.equal(initial.ok, true, JSON.stringify(initial.error));
+    const before = await w.refresh();
+    const stateBefore = structuredClone(w.kmlState);
+    const projectBefore = readFileSync(join(dir, "model.icad"));
+    const sidecarBefore = readFileSync(join(dir, "model.icad.kmlstate.json"));
+
+    const { transactionId } = await w.beginTransaction("stale-owner");
+    const staged = await w.evaluate("kml 1\nunits(mm)\npending = box(20, 10, 10)\n", { strict: true });
+    assert.equal(staged.ok, true, JSON.stringify(staged.error));
+    assert.equal(staged.staged, true);
+
+    const session = (w as unknown as { session: CoreSession }).session;
+    const internal = session as unknown as {
+      rawRequest(type: number, body: Record<string, unknown>, opts?: { transactionId?: string }): Promise<CoreResponse>;
+    };
+    const rawRequest = internal.rawRequest.bind(session);
+    assert.equal((await rawRequest(COMMAND.RollbackTransaction, { transactionId })).status, "ok");
+    const stale = await rawRequest(COMMAND.RequestSnapshot, { transactionId });
+    assert.equal(stale.status, "error");
+    assert.equal(stale.errorCode, "NO_TRANSACTION");
+
+    let rollbackResponse: CoreResponse | undefined;
+    internal.rawRequest = async (type, body, opts) => {
+      const response = await rawRequest(type, body, opts);
+      if (type === COMMAND.RollbackTransaction) rollbackResponse = response;
+      return response;
+    };
+    try {
+      await w.rollbackTransaction();
+    } finally {
+      internal.rawRequest = rawRequest;
+    }
+    assert.equal(rollbackResponse?.status, "error");
+    assert.equal(rollbackResponse?.errorCode, "NO_TRANSACTION");
+    assert.equal(w.transactionId, null);
+    assert.equal(w.transactionState, null);
+    assert.deepEqual(w.kmlState, stateBefore);
+    const after = await w.refresh();
+    assert.equal(after.revision, before.revision);
+    assert.deepEqual(after.features.map((feature) => feature.featureId), before.features.map((feature) => feature.featureId));
+    assert.deepEqual(readFileSync(join(dir, "model.icad")), projectBefore);
+    assert.deepEqual(readFileSync(join(dir, "model.icad.kmlstate.json")), sidecarBefore);
+
+    await w.beginTransaction("after-stale-owner");
+    await w.rollbackTransaction();
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("NO_TRANSACTION while resolving a lost commit keeps transaction state unknown", async () => {
+  const { w, dir } = tempWorkspace();
+  try {
+    await w.open();
+    const initial = await w.evaluate("kml 1\nunits(mm)\nbase = box(10, 10, 10)\n", { strict: true, save: true });
+    assert.equal(initial.ok, true, JSON.stringify(initial.error));
+    const projectBefore = readFileSync(join(dir, "model.icad"));
+    const sidecarBefore = readFileSync(join(dir, "model.icad.kmlstate.json"));
+    const { transactionId } = await w.beginTransaction("lost-commit");
+    const staged = await w.evaluate("kml 1\nunits(mm)\npending = box(20, 10, 10)\n", { strict: true });
+    assert.equal(staged.staged, true);
+    const stagedState = structuredClone(w.kmlState);
+
+    const session = (w as unknown as { session: CoreSession }).session;
+    const internal = session as unknown as {
+      rawRequest(type: number, body: Record<string, unknown>, opts?: { transactionId?: string }): Promise<CoreResponse>;
+    };
+    const rawRequest = internal.rawRequest.bind(session);
+    internal.rawRequest = async (type, body, opts) => {
+      if (type === COMMAND.CommitTransaction) {
+        await rawRequest(type, body, opts);
+        throw new Error("commit response lost");
+      }
+      if (type === COMMAND.RollbackTransaction) {
+        return {
+          protocolVersion: 1,
+          requestId: "synthetic-resolution-no-tx",
+          status: "error",
+          errorCode: "NO_TRANSACTION",
+          errorMessage: "no transaction while resolving lost commit",
+        };
+      }
+      return rawRequest(type, body, opts);
+    };
+
+    try {
+      await assert.rejects(w.commitTransaction(), (error: unknown) => error instanceof Error && error.message === "commit response lost");
+    } finally {
+      internal.rawRequest = rawRequest;
+    }
+    assert.equal(w.transactionId, transactionId);
+    assert.equal(w.transactionState, "unknown");
+    assert.deepEqual(w.kmlState, stagedState);
+    assert.deepEqual(readFileSync(join(dir, "model.icad")), projectBefore);
+    assert.deepEqual(readFileSync(join(dir, "model.icad.kmlstate.json")), sidecarBefore);
+    await assert.rejects(w.beginTransaction("must-stay-blocked"), (error: unknown) => error instanceof CoreError && error.code === "TRANSACTION_BUSY");
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("synchronous transaction owner failure releases its user count", async () => {
+  const session = new CoreSession(core, "synchronous-owner-failure");
+  try {
+    await session.start();
+    await session.beginTransaction("sync-owner");
+    await assert.rejects(
+      Promise.resolve().then(() => session.withTransactionOwner("sync-owner", () => { throw new Error("sync callback failure"); })),
+      /sync callback failure/,
+    );
+    await session.rollbackTransaction("sync-owner");
+    assert.equal(session.transactionId, null);
+  } finally {
+    await session.close();
+  }
+});
+
+test("workspace fences simultaneous transaction begin and end", async () => {
+  const { w, dir } = tempWorkspace();
+  try {
+    const begins = await Promise.allSettled([
+      w.beginTransaction("first-owner"),
+      w.beginTransaction("second-owner"),
+    ]);
+    assert.equal(begins.filter((result) => result.status === "fulfilled").length, 1);
+    assert.equal(begins.filter((result) => result.status === "rejected").length, 1);
+    assert.ok(w.transactionId === "first-owner" || w.transactionId === "second-owner");
+
+    const ends = await Promise.allSettled([w.rollbackTransaction(), w.commitTransaction()]);
+    assert.equal(ends.filter((result) => result.status === "fulfilled").length, 1);
+    assert.equal(ends.filter((result) => result.status === "rejected").length, 1);
+    assert.equal(w.transactionId, null);
+    assert.equal(w.transactionState, null);
+
+    await w.beginTransaction("after-race");
+    await w.rollbackTransaction();
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("tainted commit is acknowledged rollback and workspace state is restored", async () => {
+  const { w, dir } = tempWorkspace();
+  try {
+    await w.open();
+    const initial = await w.evaluate("kml 1\nunits(mm)\nbase = box(10, 10, 10)\n", { strict: true, save: true });
+    assert.equal(initial.ok, true, JSON.stringify(initial.error));
+    const before = await w.refresh();
+    const stateBefore = structuredClone(w.kmlState);
+    const projectBefore = readFileSync(join(dir, "model.icad"));
+    const sidecarBefore = readFileSync(join(dir, "model.icad.kmlstate.json"));
+    const { transactionId } = await w.beginTransaction("tainted-commit");
+    const session = (w as unknown as { session: CoreSession }).session;
+
+    await session.withTransactionOwner(transactionId, async () => {
+      await session.command(COMMAND.CreateBox, { featureId: "tx-fa", widthMm: 10, heightMm: 10, depthMm: 10 });
+      await session.command(COMMAND.CreateBox, { featureId: "tx-fb", widthMm: 10, heightMm: 10, depthMm: 10 });
+      await session.command(COMMAND.SetFeatureParameter, { featureId: "tx-fb", paramName: "depthMm", expression: "tx-fa.widthMm + 5" });
+      await assert.rejects(
+        session.command(COMMAND.SetFeatureParameter, { featureId: "tx-fa", paramName: "widthMm", expression: "tx-fb.depthMm" }),
+        (error: unknown) => error instanceof CoreError,
+      );
+    });
+
+    await assert.rejects(w.commitTransaction(), (error: unknown) => error instanceof CoreError && error.code === "TRANSACTION_TAINTED");
+    assert.equal(w.transactionId, null);
+    assert.deepEqual(w.kmlState, stateBefore);
+    const after = await w.refresh();
+    assert.equal(after.revision, before.revision);
+    assert.deepEqual(after.features.map((feature) => feature.featureId), before.features.map((feature) => feature.featureId));
+    assert.deepEqual(readFileSync(join(dir, "model.icad")), projectBefore);
+    assert.deepEqual(readFileSync(join(dir, "model.icad.kmlstate.json")), sidecarBefore);
+
+    await w.beginTransaction("after-taint");
+    await w.rollbackTransaction();
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("competing transaction end commands preserve one owner", async () => {
+  const s = new CoreSession(core, "transaction-end-race");
+  let releaseCommit = () => {};
+  let pendingCommit: Promise<CoreResponse> | null = null;
+  const internal = s as unknown as {
+    rawRequest(type: number, body: Record<string, unknown>, opts?: { transactionId?: string }): Promise<CoreResponse>;
+  };
+  const rawRequest = internal.rawRequest.bind(s);
+  try {
+    await s.start();
+    await s.beginTransaction("end-race");
+
+    let enteredCommit = () => {};
+    const entered = new Promise<void>((resolve) => { enteredCommit = resolve; });
+    const gate = new Promise<void>((resolve) => { releaseCommit = resolve; });
+    internal.rawRequest = async (type, body, opts) => {
+      if (type === COMMAND.CommitTransaction) {
+        enteredCommit();
+        await gate;
+      }
+      return rawRequest(type, body, opts);
+    };
+
+    pendingCommit = s.commitTransaction("end-race");
+    await entered;
+    const busy = (error: unknown): boolean => error instanceof CoreError && error.code === "TRANSACTION_BUSY";
+    await assert.rejects(s.rollbackTransaction("end-race"), busy);
+    await assert.rejects(s.commitTransaction("end-race"), busy);
+    await assert.rejects(s.beginTransaction("second-owner"), busy);
+    assert.equal(s.transactionId, "end-race");
+
+    releaseCommit();
+    await pendingCommit;
+    assert.equal(s.transactionId, null);
+    await s.beginTransaction("second-owner");
+    await s.rollbackTransaction("second-owner");
+  } finally {
+    releaseCommit();
+    internal.rawRequest = rawRequest;
+    await pendingCommit?.catch(() => undefined);
+    await s.close();
+  }
 });
 
 test("incremental edit changes a hole and preserves its persistent id", async () => {

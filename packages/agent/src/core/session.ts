@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
@@ -155,6 +156,12 @@ interface Pending {
   reject: (error: Error) => void;
 }
 
+interface ActiveTransaction {
+  id: string;
+  state: "open" | "ending" | "unknown";
+  users: number;
+}
+
 /**
  * One authoritative Kreoda document. Every headless client (CLI, MCP,
  * autonomous agent, previews) goes through this class; no second CAD model
@@ -166,7 +173,9 @@ export class CoreSession {
   private inflight: Pending[] = [];
   private seq = 0;
   private queue: Promise<unknown> = Promise.resolve();
-  private activeTx: string | null = null;
+  private readonly transactionOwner = new AsyncLocalStorage<string>();
+  private activeTx: ActiveTransaction | null = null;
+  private rolledBackTransaction: string | null = null;
   private closed = false;
   private stderrTail: string[] = [];
   documentId: string;
@@ -180,6 +189,23 @@ export class CoreSession {
 
   get pid(): number | undefined {
     return this.child?.pid;
+  }
+
+  get transactionId(): string | null {
+    return this.activeTx?.id ?? null;
+  }
+
+  get transactionState(): "open" | "unknown" | null {
+    if (!this.activeTx) return null;
+    return this.activeTx.state === "unknown" ? "unknown" : "open";
+  }
+
+  hasTransaction(id: string): boolean {
+    return this.activeTx?.id === id;
+  }
+
+  hasConfirmedRollback(id: string): boolean {
+    return this.rolledBackTransaction === id;
   }
 
   async start(path?: string): Promise<Snapshot> {
@@ -214,66 +240,154 @@ export class CoreSession {
   }
 
   async snapshot(): Promise<Snapshot> {
-    const r = await this.rawRequest(COMMAND.RequestSnapshot, {});
+    const r = await this.command(COMMAND.RequestSnapshot, {});
     return { ...(r as unknown as Snapshot), documentId: (r["documentId"] as string) ?? this.documentId };
   }
 
-  transaction<T>(name: string, fn: () => Promise<T>): Promise<T> {
-    // Joining a caller-owned transaction: the caller decides commit/rollback.
-    if (this.activeTx) return fn();
+  withTransactionOwner<T>(id: string, fn: () => Promise<T>): Promise<T> {
+    const tx = this.requireTransaction(id);
+    return this.runOwned(tx, fn);
+  }
+
+  transaction<T>(name: string, fn: () => Promise<T>, owner?: string): Promise<T> {
+    const current = this.activeTx;
+    if (current) {
+      if (current.state !== "open") return Promise.reject(this.transactionUnavailableError(current));
+      if (!owner || owner !== current.id) return Promise.reject(new CoreError("TRANSACTION_BUSY", `transaction ${current.id} belongs to another request`));
+      return this.runOwned(current, fn).catch(async (error) => {
+        if (this.activeTx === current && current.state === "open") await this.rollbackAfterFailure(current);
+        throw error;
+      });
+    }
+    if (owner) return Promise.reject(new CoreError("NO_TRANSACTION", `transaction ${owner} is not open`));
     return this.serial(async () => {
+      if (this.activeTx) throw this.transactionUnavailableError(this.activeTx);
       const tid = name.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 128) || "tx";
-      const started = await this.rawRequest(COMMAND.BeginTransaction, { transactionId: tid });
-      if (started.status !== "ok") throw new CoreError(String(started.errorCode), String(started.errorMessage), started);
-      this.activeTx = tid;
+      let tx: ActiveTransaction | null = null;
       try {
-        const value = await fn();
-        const committed = await this.rawRequest(COMMAND.CommitTransaction, { transactionId: tid });
-        if (committed.status !== "ok") {
-          throw new CoreError(String(committed.errorCode ?? "COMMIT_FAILED"), String(committed.errorMessage ?? "commit failed"), committed);
-        }
+        tx = (await this.beginNativeTransaction(tid)).tx;
+        const value = await this.runOwned(tx, fn);
+        await this.commitNativeTransaction(tx);
         return value;
       } catch (error) {
-        if (this.child && !this.closed) {
-          await this.rawRequest(COMMAND.RollbackTransaction, { transactionId: tid }).catch(() => undefined);
+        if (tx) await this.rollbackAfterFailure(tx);
+        else {
+          const pending = this.activeTransaction(tid);
+          if (pending) await this.rollbackAfterFailure(pending);
         }
         throw error;
-      } finally {
-        this.activeTx = null;
       }
     });
   }
 
-  /** Raw typed command. Inside an open transaction, joins it automatically. */
-  command(type: number, body: Record<string, unknown> = {}, opts: { transactionId?: string } = {}): Promise<CoreResponse> {
-    const exec = async (): Promise<CoreResponse> => {
-      const payload = await this.rawRequest(type, body, opts);
-      if (payload.status === "error") {
-        throw new CoreError(String(payload.errorCode ?? "CORE_ERROR"), String(payload.errorMessage ?? "core command failed"), payload);
+  async beginTransaction(id: string, beforeBegin?: (snapshot: Snapshot) => void): Promise<CoreResponse> {
+    if (!id) throw new CoreError("BAD_PARAMS", "transaction id is required");
+    return this.serial(async () => {
+      if (this.activeTx) throw this.transactionUnavailableError(this.activeTx);
+      if (beforeBegin) beforeBegin(await this.snapshotInQueue());
+      try {
+        return (await this.beginNativeTransaction(id)).response;
+      } catch (error) {
+        const pending = this.activeTransaction(id);
+        if (pending) await this.rollbackAfterFailure(pending);
+        throw error;
       }
-      return payload;
+    });
+  }
+
+  async commitTransaction(id: string): Promise<CoreResponse> {
+    const tx = this.requireTransaction(id);
+    if (tx.state === "ending") throw new CoreError("TRANSACTION_BUSY", `transaction ${id} is already ending`);
+    if (tx.state !== "open") throw this.unknownTransactionError(tx);
+    if (tx.users > 0) throw new CoreError("TRANSACTION_BUSY", `transaction ${id} still has an active request`);
+    return this.commitNativeTransaction(tx);
+  }
+
+  async rollbackTransaction(id: string): Promise<CoreResponse> {
+    const tx = this.requireTransaction(id);
+    if (tx.state === "ending") throw new CoreError("TRANSACTION_BUSY", `transaction ${id} is already ending`);
+    if (tx.users > 0) throw new CoreError("TRANSACTION_BUSY", `transaction ${id} still has an active request`);
+    return this.rollbackNativeTransaction(tx);
+  }
+
+  /** Raw typed command. Only the transaction owner may issue commands while open. */
+  command(type: number, body: Record<string, unknown> = {}, opts: { transactionId?: string } = {}): Promise<CoreResponse> {
+    const owner = opts.transactionId ?? this.transactionOwner.getStore();
+    const exec = async (): Promise<CoreResponse> => {
+      const tx = this.activeTx;
+      if (tx) {
+        if (tx.state !== "open") throw this.transactionUnavailableError(tx);
+        if (owner !== tx.id) throw new CoreError("TRANSACTION_BUSY", `transaction ${tx.id} belongs to another request`);
+      } else if (owner) {
+        throw new CoreError("NO_TRANSACTION", `transaction ${owner} is not open`);
+      }
+      if (tx) tx.users++;
+      try {
+        const payload = await this.rawRequest(type, body, tx ? { transactionId: tx.id } : {});
+        if (payload.status === "error") {
+          const error = this.responseError(payload, "CORE_ERROR");
+          if (payload.errorCode === "NO_TRANSACTION" && tx && this.activeTx === tx) {
+            this.activeTx = null;
+            this.rolledBackTransaction = tx.id;
+          }
+          throw error;
+        }
+        return payload;
+      } finally {
+        if (tx) tx.users--;
+      }
     };
-    // The transaction owner is already serialized; re-entering the queue
-    // would deadlock until the transaction closed.
-    return this.activeTx ? exec() : this.serial(exec);
+    if (this.activeTx) {
+      if (this.activeTx.state !== "open") return Promise.reject(this.transactionUnavailableError(this.activeTx));
+      if (owner !== this.activeTx.id) return Promise.reject(new CoreError("TRANSACTION_BUSY", `transaction ${this.activeTx.id} belongs to another request`));
+      return exec();
+    }
+    return this.serial(exec);
   }
 
   /** Mesh request returns the decoded derived tessellation. */
   async mesh(featureId: string, lod = 2): Promise<MeshData> {
-    const exec = () => this.rawBytes(COMMAND.RequestMesh, { featureId, lod });
-    const payload = await (this.activeTx ? exec() : this.serial(exec));
-    try {
-      return decodeMeshUpdate(payload);
-    } catch (error) {
-      // Errors are JSON envelopes even on the mesh channel.
-      let detail = "";
-      try {
-        detail = payload.toString("utf8");
-      } catch {
-        /* ignore */
+    const owner = this.transactionOwner.getStore();
+    const exec = async (): Promise<MeshData> => {
+      const tx = this.activeTx;
+      if (tx) {
+        if (tx.state !== "open") throw this.transactionUnavailableError(tx);
+        if (owner !== tx.id) throw new CoreError("TRANSACTION_BUSY", `transaction ${tx.id} belongs to another request`);
+      } else if (owner) {
+        throw new CoreError("NO_TRANSACTION", `transaction ${owner} is not open`);
       }
-      throw new CoreError("MESH_DECODE_FAILED", `${(error as Error).message} ${detail}`.trim());
+      if (tx) tx.users++;
+      try {
+        const payload = await this.rawBytes(COMMAND.RequestMesh, { featureId, lod }, tx ? { transactionId: tx.id } : {});
+        try {
+          return decodeMeshUpdate(payload);
+        } catch (error) {
+          const detail = payload.toString("utf8");
+          let response: CoreResponse | null = null;
+          try {
+            response = JSON.parse(detail) as CoreResponse;
+          } catch {
+            // Mesh data is binary unless the core returned a JSON error envelope.
+          }
+          if (response?.status === "error") {
+            if (response.errorCode === "NO_TRANSACTION" && tx && this.activeTx === tx) {
+              this.activeTx = null;
+              this.rolledBackTransaction = tx.id;
+            }
+            throw this.responseError(response, "MESH_FAILED");
+          }
+          throw new CoreError("MESH_DECODE_FAILED", `${(error as Error).message} ${detail}`.trim());
+        }
+      } finally {
+        if (tx) tx.users--;
+      }
+    };
+    if (this.activeTx) {
+      if (this.activeTx.state !== "open") throw this.transactionUnavailableError(this.activeTx);
+      if (owner !== this.activeTx.id) throw new CoreError("TRANSACTION_BUSY", `transaction ${this.activeTx.id} belongs to another request`);
+      return exec();
     }
+    return this.serial(exec);
   }
 
   async query<T = unknown>(method: string, params: Record<string, unknown> = {}): Promise<T> {
@@ -299,7 +413,9 @@ export class CoreSession {
   }
 
   async close(): Promise<void> {
+    await this.queue;
     if (!this.child) return;
+    if (this.activeTx?.state === "open" && this.activeTx.users === 0) await this.rollbackTransaction(this.activeTx.id).catch(() => undefined);
     const child = this.child;
     this.child = null;
     child.stdin.end();
@@ -335,7 +451,7 @@ export class CoreSession {
       requestId: `r${++this.seq}`,
       documentId: this.documentId,
       type,
-      ...(transactionId || this.activeTx ? { transactionId: transactionId ?? this.activeTx } : {}),
+      ...(transactionId ? { transactionId } : {}),
       ...body,
     };
     const payload = Buffer.from(JSON.stringify(request), "utf8");
@@ -358,6 +474,135 @@ export class CoreSession {
     } catch {
       throw new CoreError("BAD_CORE_RESPONSE", payload.toString("utf8").slice(0, 400));
     }
+  }
+
+  private requireTransaction(id: string): ActiveTransaction {
+    const tx = this.activeTx;
+    if (!tx || tx.id !== id) throw new CoreError("NO_TRANSACTION", `transaction ${id} is not open`);
+    return tx;
+  }
+
+  private activeTransaction(id: string): ActiveTransaction | null {
+    const tx = this.activeTx;
+    return tx?.id === id ? tx : null;
+  }
+
+  private async beginNativeTransaction(id: string): Promise<{ tx: ActiveTransaction; response: CoreResponse }> {
+    const tx: ActiveTransaction = { id, state: "unknown", users: 0 };
+    this.activeTx = tx;
+    this.rolledBackTransaction = null;
+    let response: CoreResponse;
+    try {
+      response = await this.rawRequest(COMMAND.BeginTransaction, { transactionId: id });
+    } catch (error) {
+      this.markUnknown(tx, error);
+      throw error;
+    }
+    if (response.status !== "ok") {
+      const error = this.responseError(response, "BEGIN_FAILED");
+      if (response.errorCode !== "TRANSACTION_BUSY") this.activeTx = null;
+      else this.markUnknown(tx, error);
+      throw error;
+    }
+    tx.state = "open";
+    return { tx, response };
+  }
+
+  private async commitNativeTransaction(tx: ActiveTransaction): Promise<CoreResponse> {
+    if (this.activeTx !== tx) throw new CoreError("NO_TRANSACTION", `transaction ${tx.id} is not open`);
+    if (tx.state === "ending") throw new CoreError("TRANSACTION_BUSY", `transaction ${tx.id} is already ending`);
+    if (tx.state !== "open") throw this.unknownTransactionError(tx);
+    if (tx.users > 0) throw new CoreError("TRANSACTION_BUSY", `transaction ${tx.id} still has an active request`);
+    tx.state = "ending";
+    let response: CoreResponse;
+    try {
+      response = await this.rawRequest(COMMAND.CommitTransaction, { transactionId: tx.id });
+    } catch (error) {
+      if (this.activeTx === tx) this.markUnknown(tx, error);
+      throw error;
+    }
+    if (response.status !== "ok") {
+      const error = this.responseError(response, "COMMIT_FAILED");
+      if (response.errorCode === "NO_TRANSACTION" || response.errorCode === "TRANSACTION_TAINTED") {
+        if (this.activeTx === tx) this.activeTx = null;
+        this.rolledBackTransaction = tx.id;
+        throw error;
+      }
+      throw this.markUnknown(tx, error);
+    }
+    if (this.activeTx === tx) this.activeTx = null;
+    return response;
+  }
+
+  private async rollbackNativeTransaction(tx: ActiveTransaction): Promise<CoreResponse> {
+    if (this.activeTx !== tx) throw new CoreError("NO_TRANSACTION", `transaction ${tx.id} is not open`);
+    if (tx.state === "ending") throw new CoreError("TRANSACTION_BUSY", `transaction ${tx.id} is already ending`);
+    const wasOpen = tx.state === "open";
+    tx.state = "ending";
+    let response: CoreResponse;
+    try {
+      response = await this.rawRequest(COMMAND.RollbackTransaction, { transactionId: tx.id });
+    } catch (error) {
+      if (this.activeTx === tx) this.markUnknown(tx, error);
+      throw error;
+    }
+    if (response.status !== "ok") {
+      const error = this.responseError(response, "ROLLBACK_FAILED");
+      if (response.errorCode === "NO_TRANSACTION" && wasOpen) {
+        if (this.activeTx === tx) this.activeTx = null;
+        this.rolledBackTransaction = tx.id;
+        return response;
+      }
+      throw this.markUnknown(tx, error);
+    }
+    if (this.activeTx === tx) this.activeTx = null;
+    this.rolledBackTransaction = tx.id;
+    return response;
+  }
+
+  private async runOwned<T>(tx: ActiveTransaction, fn: () => Promise<T>): Promise<T> {
+    if (this.activeTx !== tx) return Promise.reject(new CoreError("NO_TRANSACTION", `transaction ${tx.id} is not open`));
+    if (tx.state !== "open") return Promise.reject(this.transactionUnavailableError(tx));
+    tx.users++;
+    try {
+      return await this.transactionOwner.run(tx.id, fn);
+    } finally {
+      tx.users--;
+    }
+  }
+
+  private async rollbackAfterFailure(tx: ActiveTransaction): Promise<void> {
+    if (this.activeTx !== tx || this.closed || !this.child) return;
+    try {
+      await this.rollbackNativeTransaction(tx);
+    } catch (error) {
+      this.markUnknown(tx, error);
+    }
+  }
+
+  private responseError(response: CoreResponse, fallback: string): CoreError {
+    return new CoreError(String(response.errorCode ?? fallback), String(response.errorMessage ?? `${fallback.toLowerCase()} failed`), response);
+  }
+
+  private markUnknown(tx: ActiveTransaction, error: unknown): CoreError {
+    tx.state = "unknown";
+    return error instanceof CoreError ? error : new CoreError("TRANSACTION_STATE_UNKNOWN", String(error));
+  }
+
+  private unknownTransactionError(tx: ActiveTransaction): CoreError {
+    return new CoreError("TRANSACTION_STATE_UNKNOWN", `transaction ${tx.id} state is unknown; restart the workspace to reconcile it`);
+  }
+
+  private transactionUnavailableError(tx: ActiveTransaction): CoreError {
+    return tx.state === "unknown"
+      ? this.unknownTransactionError(tx)
+      : new CoreError("TRANSACTION_BUSY", `transaction ${tx.id} is busy`);
+  }
+
+  private async snapshotInQueue(): Promise<Snapshot> {
+    const r = await this.rawRequest(COMMAND.RequestSnapshot, {});
+    if (r.status !== "ok") throw this.responseError(r, "SNAPSHOT_FAILED");
+    return { ...(r as unknown as Snapshot), documentId: (r["documentId"] as string) ?? this.documentId };
   }
 
   private onData(chunk: Buffer): void {

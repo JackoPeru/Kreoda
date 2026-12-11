@@ -1,6 +1,7 @@
 import { createInterface } from "node:readline";
 import { resolve } from "node:path";
 import { Workspace } from "../api/workspace.js";
+import { CoreError } from "../core/session.js";
 import { MCP_TOOLS, specText, TOKENIZER_ID } from "../spec/catalog.js";
 
 interface JsonRpcRequest {
@@ -28,6 +29,7 @@ export class McpServer {
   private projectPath: string;
   private readonly workDir: string;
   private readonly allowOutside: boolean;
+  private requestQueue: Promise<void> = Promise.resolve();
 
   constructor(opts: McpOptions = {}) {
     this.workDir = resolve(opts.workDir ?? process.cwd());
@@ -39,9 +41,11 @@ export class McpServer {
   async run(input = process.stdin, output = process.stdout): Promise<void> {
     const rl = createInterface({ input, terminal: false });
     rl.on("line", (line) => {
-      void this.handleLine(line, output);
+      const request = this.requestQueue.then(() => this.handleLine(line, output));
+      this.requestQueue = request.then(() => undefined, () => undefined);
     });
     await new Promise<void>((resolve) => rl.on("close", resolve));
+    await this.requestQueue;
     await this.workspace.close();
   }
 
@@ -149,6 +153,8 @@ export class McpServer {
     if (typeof project !== "string" || !project) return;
     const target = this.workspace.safePath(project);
     if (target === this.projectPath) return;
+    if (this.workspace.transactionId) throw new CoreError("TRANSACTION_OPEN", "project cannot change while a transaction is open");
+    if (this.workspace.transactionState === "unknown") throw new CoreError("TRANSACTION_STATE_UNKNOWN", "project cannot change while transaction state is unknown");
     await this.workspace.close();
     this.projectPath = target;
     this.workspace = new Workspace({ projectPath: target, workDir: this.workDir, allowOutside: this.allowOutside });
@@ -202,11 +208,13 @@ export class McpServer {
         return { revision: snap.revision, featureCount: snap.features.length };
       }
       case "status": {
-        const snap = await this.workspace.refresh();
+        await this.workspace.open();
+        const snap = this.workspace.transactionState === "unknown" ? this.workspace.snapshot : await this.workspace.refresh();
         return {
           project: this.projectPath,
           revision: snap.revision,
           transactionId: this.workspace.transactionId,
+          transactionState: this.workspace.transactionState,
           featureCount: snap.features.length,
           bodies: snap.features.filter((f) => f.bodyTip).map((f) => ({ id: f.bodyId, tip: f.featureId, type: f.type, volumeMm3: f.volumeMm3 })),
         };
@@ -252,6 +260,7 @@ function compactModelReport(report: Awaited<ReturnType<Workspace["evaluate"]>>, 
   return {
     ok: report.ok,
     committed: report.committed,
+    ...(report.staged ? { staged: true } : {}),
     revision: report.revision,
     symbols: report.symbols,
     asserts: report.asserts.map((a) => ({ ok: a.ok, check: a.text, ...(a.message ? { message: a.message } : {}), ...(a.value !== undefined ? { value: a.value } : {}) })),

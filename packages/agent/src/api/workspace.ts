@@ -33,13 +33,14 @@ export interface EvaluationReport {
   compile: Pick<CompileResult, "diagnostics" | "plan" | "symbols">;
   ok: boolean;
   committed: boolean;
+  staged?: boolean;
   revision?: number;
   asserts: EvalResult["asserts"];
   warnings: string[];
   symbols: Record<string, { featureId: string; type: string }>;
   exports: { path: string; format: string; verification?: ExportVerification }[];
   renders: { path: string; kind: string; bytes: number }[];
-  error?: { code: string; message: string; detail?: unknown };
+  error?: { code: string; message: string; detail?: unknown; transactionState?: "open" | "unknown" | null };
 }
 
 export class Workspace {
@@ -47,9 +48,12 @@ export class Workspace {
   readonly projectPath?: string;
   readonly workDir: string;
   private session: CoreSession | null = null;
+  private opening: Promise<Snapshot> | null = null;
   private state: KmlState | null = null;
   private outerTx: string | null = null;
+  private outerBefore: { snapshot: Snapshot; state: KmlState | null } | null = null;
   private snap: Snapshot | null = null;
+  private transactionControl = false;
 
   constructor(opts: WorkspaceOptions = {}) {
     this.coreBinary = opts.coreBinary ?? findCoreBinary(opts.workDir ?? process.cwd());
@@ -73,31 +77,50 @@ export class Workspace {
   }
 
   async open(): Promise<Snapshot> {
+    if (this.opening) return this.opening;
     if (this.session) return this.snapshot;
     const s = new CoreSession(this.coreBinary, this.documentId);
     this.session = s;
-    this.snap = await s.start(this.projectPath);
-    if (this.projectPath) {
-      await this.loadState();
-      // Hidden consumed tools are a KML presentation concern; re-apply them
-      // after reopening the native document.
-      for (const featureId of this.state?.hidden ?? []) {
-        if (!this.snap.features.some((f) => f.featureId === featureId)) continue;
-        await s.command(65, { featureId, visible: false }).catch(() => undefined);
+    const opening = (async (): Promise<Snapshot> => {
+      this.snap = await s.start(this.projectPath);
+      if (this.projectPath) {
+        await this.loadState();
+        // Hidden consumed tools are a KML presentation concern; re-apply them
+        // after reopening the native document.
+        for (const featureId of this.state?.hidden ?? []) {
+          if (!this.snap.features.some((f) => f.featureId === featureId)) continue;
+          await s.command(65, { featureId, visible: false }).catch(() => undefined);
+        }
+        if (this.state?.hidden?.length) this.snap = await s.snapshot();
       }
-      if (this.state?.hidden?.length) this.snap = await s.snapshot();
+      return this.snapshot;
+    })();
+    this.opening = opening;
+    try {
+      return await opening;
+    } catch (error) {
+      if (this.session === s) {
+        this.session = null;
+        this.snap = null;
+      }
+      await s.close().catch(() => undefined);
+      throw error;
+    } finally {
+      if (this.opening === opening) this.opening = null;
     }
-    return this.snap;
   }
 
   async refresh(): Promise<Snapshot> {
-    this.snap = await this.current.snapshot();
+    this.snap = await this.withTransactionOwner(() => this.current.snapshot());
     return this.snap;
   }
 
   async close(): Promise<void> {
+    await this.opening?.catch(() => undefined);
     await this.session?.close();
     this.session = null;
+    this.outerTx = null;
+    this.outerBefore = null;
   }
 
   async evaluate(source: string, opts: EvaluationOptions = {}): Promise<EvaluationReport> {
@@ -112,7 +135,12 @@ export class Workspace {
         symbols: {},
         exports: [],
         renders: [],
-        error: { code: compile.diagnostics.find((d) => d.severity === "error")?.code ?? "KML_COMPILE", message: "KML validation failed", detail: compile.diagnostics.filter((d) => d.severity === "error") },
+        error: {
+          code: compile.diagnostics.find((d) => d.severity === "error")?.code ?? "KML_COMPILE",
+          message: "KML validation failed",
+          detail: compile.diagnostics.filter((d) => d.severity === "error"),
+          ...(this.transactionState ? { transactionState: this.transactionState } : {}),
+        },
       };
     }
     if (!this.session) await this.open();
@@ -140,11 +168,13 @@ export class Workspace {
       scriptPath: opts.scriptPath,
       outDir: opts.outDir ?? this.workDir,
       allowOutside: this.allowOutside,
+      transactionOwner: this.outerTx ?? undefined,
     }, program);
     let result: EvalResult;
     try {
       result = await runtime.run(program);
     } catch (error) {
+      await this.restoreRolledBackTransaction();
       if (error instanceof AssertFailure) {
         return {
           compile: { diagnostics: compile.diagnostics, plan: compile.plan, symbols: compile.symbols },
@@ -152,11 +182,20 @@ export class Workspace {
           committed: false,
           revision: this.snap?.revision,
           asserts: error.results,
-          warnings: ["transaction rolled back: mandatory assertion failed"],
+          warnings: [this.transactionState === "unknown"
+            ? "transaction state unknown after mandatory assertion failure"
+            : this.transactionState === "open"
+              ? "transaction remains open after mandatory assertion failure"
+              : "transaction rolled back: mandatory assertion failed"],
           symbols: {},
           exports: [],
           renders: [],
-          error: { code: "KML_ASSERT_FAILED", message: error.message, detail: error.results.filter((r) => !r.ok) },
+          error: {
+            code: "KML_ASSERT_FAILED",
+            message: error.message,
+            detail: error.results.filter((r) => !r.ok),
+            ...(this.transactionState ? { transactionState: this.transactionState } : {}),
+          },
         };
       }
       const e = error as { code?: string; message?: string; line?: number; column?: number; detail?: unknown };
@@ -169,16 +208,19 @@ export class Workspace {
         symbols: {},
         exports: [],
         renders: [],
-        error: { code: e.code ?? "KML_RUNTIME", message: e.message ?? String(error), detail: { line: e.line, column: e.column, detail: e.detail } },
+        error: {
+          code: e.code ?? "KML_RUNTIME",
+          message: error instanceof CoreError ? error.response?.errorMessage ?? error.message : e.message ?? String(error),
+          detail: error instanceof CoreError ? error.response : { line: e.line, column: e.column, detail: e.detail },
+          ...(this.transactionState ? { transactionState: this.transactionState } : {}),
+        },
       };
     }
-    this.snap = await this.current.snapshot();
-    if (opts.save !== false && this.projectPath) {
+    this.snap = await this.refresh();
+    this.state = result.state;
+    if (!result.staged && opts.save !== false && this.projectPath) {
       await this.current.save(this.projectPath);
-      this.state = result.state;
       await this.writeState();
-    } else {
-      this.state = result.state;
     }
     const exports: EvaluationReport["exports"] = [];
     for (const request of result.exports) {
@@ -208,6 +250,7 @@ export class Workspace {
       compile: { diagnostics: compile.diagnostics, plan: compile.plan, symbols: compile.symbols },
       ok: failedAssert.length === 0 && exports.every((e) => !e.verification || e.verification.ok),
       committed: result.committed,
+      ...(result.staged ? { staged: true } : {}),
       revision: result.revision,
       asserts: result.asserts,
       warnings: result.warnings,
@@ -221,43 +264,106 @@ export class Workspace {
   }
 
   async beginTransaction(id = `tx${Date.now()}`): Promise<{ transactionId: string; revision: number }> {
-    if (!this.session) await this.open();
-    if (this.outerTx) throw new CoreError("TRANSACTION_BUSY", `transaction ${this.outerTx} is already open`);
-    const r = await this.current.command(27, { transactionId: id });
-    this.outerTx = id;
-    return { transactionId: id, revision: Number(r["revision"] ?? this.snapshot.revision) };
+    return this.withTransactionControl(async () => {
+      if (!this.session) await this.open();
+      if (this.outerTx) throw new CoreError("TRANSACTION_BUSY", `transaction ${this.outerTx} is already open`);
+      try {
+        const r = await this.current.beginTransaction(id, (snapshot) => {
+          this.snap = snapshot;
+          this.outerBefore = { snapshot, state: this.state ? structuredClone(this.state) : null };
+        });
+        this.outerTx = id;
+        return { transactionId: id, revision: Number(r["revision"] ?? this.snapshot.revision) };
+      } catch (error) {
+        if (this.current.hasTransaction(id)) this.outerTx = id;
+        else this.outerBefore = null;
+        throw error;
+      }
+    });
   }
 
   async commitTransaction(): Promise<{ transactionId: string; revision: number }> {
-    if (!this.outerTx) throw new CoreError("NO_TRANSACTION", "no workspace transaction is open");
-    const id = this.outerTx;
-    try {
-      await this.current.command(28, { transactionId: id });
-    } finally {
+    return this.withTransactionControl(async () => {
+      if (!this.outerTx) throw new CoreError("NO_TRANSACTION", "no workspace transaction is open");
+      const id = this.outerTx;
+      try {
+        await this.current.commitTransaction(id);
+      } catch (error) {
+        if (this.current.hasTransaction(id) && this.current.transactionState === "unknown") {
+          try {
+            await this.current.rollbackTransaction(id);
+          } catch {
+            // Keep the transaction marked unknown when the core cannot confirm rollback.
+          }
+        }
+        if (!this.current.hasTransaction(id) && this.current.hasConfirmedRollback(id)) await this.restoreTransactionBackup();
+        throw error;
+      }
       this.outerTx = null;
-    }
-    this.snap = await this.current.snapshot();
-    if (this.projectPath) {
-      await this.current.save(this.projectPath);
-      await this.writeState();
-    }
-    return { transactionId: id, revision: this.snap.revision };
+      this.outerBefore = null;
+      this.snap = await this.current.snapshot();
+      if (this.state) this.state.revision = this.snap.revision;
+      if (this.projectPath) {
+        await this.current.save(this.projectPath);
+        await this.writeState();
+      }
+      return { transactionId: id, revision: this.snap.revision };
+    });
   }
 
   async rollbackTransaction(): Promise<{ transactionId: string; revision: number }> {
-    if (!this.outerTx) throw new CoreError("NO_TRANSACTION", "no workspace transaction is open");
-    const id = this.outerTx;
-    try {
-      await this.current.command(29, { transactionId: id });
-    } finally {
-      this.outerTx = null;
-    }
-    this.snap = await this.current.snapshot();
-    return { transactionId: id, revision: this.snap.revision };
+    return this.withTransactionControl(async () => {
+      if (!this.outerTx) throw new CoreError("NO_TRANSACTION", "no workspace transaction is open");
+      const id = this.outerTx;
+      await this.current.rollbackTransaction(id);
+      await this.restoreTransactionBackup();
+      this.snap = await this.current.snapshot();
+      return { transactionId: id, revision: this.snap.revision };
+    });
   }
 
   get transactionId(): string | null {
     return this.outerTx;
+  }
+
+  get transactionState(): "open" | "unknown" | null {
+    return this.session?.transactionState ?? null;
+  }
+
+  private withTransactionOwner<T>(fn: () => Promise<T>): Promise<T> {
+    return this.outerTx ? this.current.withTransactionOwner(this.outerTx, fn) : fn();
+  }
+
+  private withTransactionControl<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.transactionControl) return Promise.reject(new CoreError("TRANSACTION_BUSY", "a workspace transaction operation is already in progress"));
+    this.transactionControl = true;
+    return fn().finally(() => { this.transactionControl = false; });
+  }
+
+  private async restoreRolledBackTransaction(): Promise<void> {
+    const id = this.outerTx;
+    if (!id || this.current.hasTransaction(id) || !this.current.hasConfirmedRollback(id)) return;
+    await this.restoreTransactionBackup();
+    try {
+      this.snap = await this.current.snapshot();
+    } catch {
+      // The core may have closed after confirming rollback; retain last confirmed snapshot.
+    }
+  }
+
+  private async restoreTransactionBackup(): Promise<void> {
+    this.outerTx = null;
+    const before = this.outerBefore;
+    this.outerBefore = null;
+    if (before) {
+      this.snap = before.snapshot;
+      this.state = before.state ? structuredClone(before.state) : null;
+    }
+  }
+
+  private rejectTransactionOutput(action: string): void {
+    if (this.outerTx || this.transactionState === "open") throw new CoreError("ARTIFACT_IN_TRANSACTION", `${action} is unavailable inside an open transaction`);
+    if (this.transactionState === "unknown") throw new CoreError("TRANSACTION_STATE_UNKNOWN", `${action} is unavailable while transaction state is unknown`);
   }
 
   async undo(): Promise<{ revision: number }> {
@@ -283,6 +389,7 @@ export class Workspace {
   }
 
   async checkpoint(label = "checkpoint"): Promise<{ path: string; revision: number }> {
+    this.rejectTransactionOutput("checkpoint");
     if (!this.projectPath) throw new Error("checkpoint requires a project path");
     await this.saveProject();
     const dir = join(dirname(this.projectPath), ".kreoda-checkpoints");
@@ -295,6 +402,7 @@ export class Workspace {
   }
 
   async restoreCheckpoint(path: string): Promise<Snapshot> {
+    this.rejectTransactionOutput("restore");
     const p = this.safePath(path);
     await this.session?.close();
     const s = new CoreSession(this.coreBinary, this.documentId);
@@ -307,6 +415,7 @@ export class Workspace {
   }
 
   async saveProject(path = this.projectPath): Promise<string> {
+    this.rejectTransactionOutput("save");
     if (!path) throw new Error("no project path configured");
     if (!this.session) await this.open();
     const target = this.safePath(path);
@@ -317,10 +426,11 @@ export class Workspace {
 
   async validate(opts: { minWallMm?: number; includeThickness?: boolean; featureId?: string } = {}): Promise<ValidationReport> {
     if (!this.session) await this.open();
-    return validateModel(this.current, opts);
+    return this.withTransactionOwner(() => validateModel(this.current, opts));
   }
 
   async export(format: string, path: string, verify = true): Promise<ExportVerification> {
+    this.rejectTransactionOutput("export");
     if (!this.session) await this.open();
     const target = this.safePath(path);
     await mkdir(dirname(target), { recursive: true });
@@ -333,6 +443,7 @@ export class Workspace {
   }
 
   async render(path: string, opts: RenderRequestOptions = {}): Promise<{ files: { path: string; kind: string; bytes: number }[]; warnings: string[] }> {
+    this.rejectTransactionOutput("render");
     if (!this.session) await this.open();
     return renderToFiles(this.current, this.safePath(path), opts);
   }
@@ -353,6 +464,8 @@ export class Workspace {
     visualMap?: string;
   }> {
     if (!this.session) await this.open();
+    if (opts.visualPath) this.rejectTransactionOutput("print render");
+    return this.withTransactionOwner(async () => {
     const profile = PRINT_PROFILES[opts.profile ?? "bambu-x1c"] ?? PRINT_PROFILES["generic-fdm"]!;
     const material = opts.material ?? "pla";
     const bodies = await loadRenderBodies(this.current);
@@ -403,10 +516,15 @@ export class Workspace {
       visualMap = artifacts.files[0]?.path;
     }
     return { profile, material, findings, summary, orientations, massEstimateG: mass || null, ...(visualMap ? { visualMap } : {}) };
+    });
   }
 
   async inspect(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
     if (!this.session) await this.open();
+    return this.withTransactionOwner(() => this.inspectCurrent(method, params));
+  }
+
+  private async inspectCurrent(method: string, params: Record<string, unknown>): Promise<unknown> {
     switch (method) {
       case "summary":
       case "model": {

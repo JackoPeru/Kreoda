@@ -61,41 +61,61 @@ export interface RenderArtifacts {
   warnings: string[];
 }
 
+type RenderOutput = { path: string; kind: string; data: Buffer | string; encoding?: BufferEncoding };
+type RenderView = NonNullable<RenderRequestOptions["views"]>[number];
+const RENDER_VIEWS = new Set<RenderView>(["iso", "front", "right", "top", "back", "left", "bottom"]);
+
 export async function renderToFiles(
   session: CoreSession,
   outPath: string,
   opts: RenderRequestOptions = {},
   triangleColors?: Map<string, Uint8Array>,
+  authorizePath?: (path: string) => string,
 ): Promise<RenderArtifacts> {
   const bodies = await loadRenderBodies(session, { explode: opts.explodeMm, triangleColors });
   if (bodies.length === 0) throw new Error("render: the document has no visible solid bodies");
-  await mkdir(dirname(outPath), { recursive: true });
-  const files: RenderArtifacts["files"] = [];
+  const outputs: RenderOutput[] = [];
   const warnings: string[] = [];
   if (opts.blueprint) {
     const svg = blueprintSvg(bodies, await session.snapshot());
-    await writeFile(outPath, svg, "utf8");
-    files.push({ path: outPath, kind: "blueprint-svg", bytes: Buffer.byteLength(svg) });
-    return { files, warnings };
-  }
-  if (opts.combine) {
+    outputs.push({ path: outPath, kind: "blueprint-svg", data: svg, encoding: "utf8" });
+  } else if (opts.combine) {
     const png = renderFourView(bodies, opts);
-    await writeFile(outPath, png);
-    files.push({ path: outPath, kind: "four-view-png", bytes: png.length });
-    return { files, warnings };
+    outputs.push({ path: outPath, kind: "four-view-png", data: png });
+  } else {
+    const rawViews: unknown = opts.views ?? ["iso"];
+    if (!Array.isArray(rawViews)) throw new Error("render: views must be an array");
+    for (const view of rawViews) {
+      if (typeof view !== "string" || !RENDER_VIEWS.has(view as RenderView)) {
+        throw new Error(`render: unsupported view ${typeof view === "string" ? view : typeof view}`);
+      }
+    }
+    const views = rawViews as RenderView[];
+    if (views.length === 1) {
+      const view = views[0]!;
+      const png = renderPng(bodies, { view }, { ...opts, label: (opts.label ?? view.toUpperCase()) });
+      outputs.push({ path: outPath, kind: "png", data: png });
+    } else {
+      for (const view of views) {
+        const target = outPath.replace(/\.png$/i, "") + `-${view}.png`;
+        const png = renderPng(bodies, { view }, { ...opts, label: view.toUpperCase() });
+        outputs.push({ path: target, kind: "png", data: png });
+      }
+    }
   }
-  const views = opts.views ?? ["iso"];
-  if (views.length === 1) {
-    const png = renderPng(bodies, { view: views[0]! }, { ...opts, label: (opts.label ?? views[0]!.toUpperCase()) });
-    await writeFile(outPath, png);
-    files.push({ path: outPath, kind: "png", bytes: png.length });
-    return { files, warnings };
-  }
-  for (const view of views) {
-    const target = outPath.replace(/\.png$/i, "") + `-${view}.png`;
-    const png = renderPng(bodies, { view }, { ...opts, label: view.toUpperCase() });
-    await writeFile(target, png);
-    files.push({ path: target, kind: "png", bytes: png.length });
+
+  // Authorize every effective output before any directory or file is created.
+  const approved = outputs.map((output) => ({
+    ...output,
+    path: authorizePath ? authorizePath(output.path) : output.path,
+  }));
+  for (const output of approved) await mkdir(dirname(output.path), { recursive: true });
+
+  const files: RenderArtifacts["files"] = [];
+  for (const output of approved) {
+    const path = authorizePath ? authorizePath(output.path) : output.path;
+    await writeFile(path, output.data, output.encoding);
+    files.push({ path, kind: output.kind, bytes: typeof output.data === "string" ? Buffer.byteLength(output.data) : output.data.length });
   }
   return { files, warnings };
 }

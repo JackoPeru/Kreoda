@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { resolve } from "node:path";
+import { WorkspacePathError, resolveWorkspacePath } from "../api/workspace-path.js";
 import type { CoreSession, FeatureSummary, Snapshot } from "../core/session.js";
 import { COMMAND } from "../core/session.js";
 import type { Expr, KmlProgram, Statement } from "./syntax.js";
@@ -99,10 +99,12 @@ export interface EvalOptions {
   outDir?: string;
   allowOutside?: boolean;
   maxStatements?: number;
+  transactionOwner?: string;
 }
 
 export interface EvalResult {
   committed: boolean;
+  staged?: boolean;
   revision?: number;
   asserts: AssertResult[];
   exports: ExportRequest[];
@@ -177,34 +179,22 @@ export class KmlRuntime {
 
   async run(program: KmlProgram): Promise<EvalResult> {
     const strict = this.opts.strict !== false;
-    let committed = false;
-    let failure: unknown;
-    try {
-      await this.session.transaction("kml", async () => {
-        for (const stmt of program.statements) {
-          this.statementCount++;
-          if (this.statementCount > (this.opts.maxStatements ?? 500)) {
-            throw new KmlRuntimeError("KML_LIMIT", "too many statements", stmt.line, stmt.column);
-          }
-          await this.executeStatement(stmt, this.scope);
+    let snap: Snapshot | undefined;
+    await this.session.transaction("kml", async () => {
+      for (const stmt of program.statements) {
+        this.statementCount++;
+        if (this.statementCount > (this.opts.maxStatements ?? 500)) {
+          throw new KmlRuntimeError("KML_LIMIT", "too many statements", stmt.line, stmt.column);
         }
-        const failed = this.asserts.filter((a) => !a.ok);
-        if (failed.length > 0 && strict) {
-          throw new AssertFailure(this.asserts);
-        }
-      });
-      committed = true;
-    } catch (error) {
-      failure = error;
-      // Return assertions collected before rollback for a useful report.
-      if (error instanceof AssertFailure) throw error;
-      throw error;
-    } finally {
-      if (!committed && failure === undefined) {
-        this.warnings.push("transaction did not commit");
+        await this.executeStatement(stmt, this.scope);
       }
-    }
-    const snap = await this.session.snapshot();
+      const failed = this.asserts.filter((a) => !a.ok);
+      if (failed.length > 0 && strict) throw new AssertFailure(this.asserts);
+      snap = await this.session.snapshot();
+    }, this.opts.transactionOwner);
+    if (!this.opts.transactionOwner) snap = await this.session.snapshot();
+    const staged = Boolean(this.opts.transactionOwner);
+    const committed = !staged;
     const state: KmlState = {
       version: 1,
       scriptHash: createHash("sha256").update(program.source).digest("hex"),
@@ -212,11 +202,12 @@ export class KmlRuntime {
       ops: this.ops,
       labels: this.labels,
       hidden: this.hiddenFeatures,
-      revision: snap.revision,
+      revision: snap!.revision,
     };
     return {
       committed,
-      revision: snap.revision,
+      ...(staged ? { staged: true } : {}),
+      revision: snap!.revision,
       asserts: this.asserts,
       exports: this.exports,
       renders: this.renders,
@@ -298,6 +289,7 @@ export class KmlRuntime {
         return;
       }
       case "export": {
+        if (this.opts.transactionOwner) throw new KmlRuntimeError("KML_OUTPUT_IN_TRANSACTION", "export is unavailable inside an open transaction", stmt.line, stmt.column);
         const value = await this.eval(stmt.value, scope);
         if (!isShape(value)) throw new KmlRuntimeError("KML_EXPORT", "export needs a shape", stmt.line, stmt.column);
         const path = this.safePath(stmt.path, stmt.line, stmt.column);
@@ -307,11 +299,14 @@ export class KmlRuntime {
         return;
       }
       case "render": {
+        if (this.opts.transactionOwner) throw new KmlRuntimeError("KML_OUTPUT_IN_TRANSACTION", "render is unavailable inside an open transaction", stmt.line, stmt.column);
         const value = await this.eval(stmt.value, scope);
         if (!isShape(value)) throw new KmlRuntimeError("KML_RENDER", "render needs a shape", stmt.line, stmt.column);
         const options: Record<string, unknown> = {};
         for (const [k, v] of Object.entries(stmt.options)) options[k] = plainValue(await this.eval(v, scope));
-        const path = typeof options["path"] === "string" ? this.safePath(String(options["path"]), stmt.line, stmt.column) : this.defaultArtifactPath("render.png");
+        const path = typeof options["path"] === "string"
+          ? this.safePath(options["path"], stmt.line, stmt.column)
+          : this.safePath(this.defaultArtifactPath("render.png"), stmt.line, stmt.column);
         this.renders.push({ path, options, shape: value, line: stmt.line });
         return;
       }
@@ -1735,14 +1730,15 @@ export class KmlRuntime {
 
   private safePath(raw: string, line: number, column: number): string {
     const baseDir = this.opts.outDir ?? (this.opts.scriptPath ? resolve(this.opts.scriptPath, "..") : process.cwd());
-    const p = isAbsolute(raw) ? resolve(raw) : resolve(baseDir, raw);
-    if (!this.opts.allowOutside) {
-      const rel = relative(baseDir, p);
-      if (rel.startsWith("..") || isAbsolute(rel)) {
-        throw new KmlRuntimeError("KML_PATH", `output path escapes the working directory: ${raw}`, line, column);
-      }
+    try {
+      return resolveWorkspacePath(baseDir, raw, this.opts.allowOutside);
+    } catch (error) {
+      if (!(error instanceof WorkspacePathError)) throw error;
+      const message = error.code === "PATH_OUTSIDE_WORKSPACE"
+        ? `output path escapes the working directory: ${raw}`
+        : error.message;
+      throw new KmlRuntimeError("KML_PATH", message, line, column, { code: error.code });
     }
-    return p;
   }
 
   private defaultArtifactPath(name: string): string {
