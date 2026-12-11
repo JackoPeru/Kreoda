@@ -323,14 +323,66 @@ export const BENCH_TASKS: BenchTask[] = [
   {
     id: "X49-enclosure", title: "Complete enclosure", category: "integration", difficulty: "hard", holdout: true,
     prompt: "A complete 90 × 60 × 35 electronics enclosure with 2 mm walls, open top, 4 corner bosses and 4 lid holes.",
-    source: `kml 1\nunits(mm)\nb = ${box(90, 60, 35)} |> fillet(edges.vertical, r=4) |> shell(t=2, open=faces.top) |> holes(d=3, at=[(-38,-23),(38,-23),(-38,23),(38,23)], face=faces.bottom)\nassert valid(b)\nassert height(b) == 35\nassert hole_count(b) == 4`,
-    checks: [{ kind: "bbox", value: [90, 60, 35], tol: 0.5 }, { kind: "holeCount", value: 4 }],
+    source: `kml 1
+units(mm)
+# Fixture-only references: 10 mm boss OD, 30 mm height from z=1, centers x=6/84, y=6/54 mm, 3 mm lid bores. No separate lid.
+housing = ${box(90, 60, 35)} |> shell(t=2, open=faces.top)
+bossSW = cylinder(5, 30) |> translate(6, 6, 1) @boss_sw
+bossSE = cylinder(5, 30) |> translate(84, 6, 1) @boss_se
+bossNW = cylinder(5, 30) |> translate(6, 54, 1) @boss_nw
+bossNE = cylinder(5, 30) |> translate(84, 54, 1) @boss_ne
+housing = housing |> union(bossSW)
+housing = housing |> union(bossSE)
+housing = housing |> union(bossNW)
+housing = housing |> union(bossNE)
+housing = housing |> holes(d=3, at=[(-39,-24),(39,-24),(-39,24),(39,24)], face=faces.bottom)
+assert valid(housing)
+assert width(housing) == 90
+assert depth(housing) == 60
+assert height(housing) == 35
+assert hole_count(housing) == 4
+assert diameter(holes(d=3)) == 3
+assert thickness(housing) >= 1.8
+assert volume(housing) > 30072
+assert volume(housing) < 189000`,
+    checks: [
+      { kind: "bbox", value: [90, 60, 35], tol: 0.5 },
+      { kind: "holeCount", value: 4 },
+      { kind: "holeDiameter", value: 3, tol: 0.01 },
+      { kind: "thickness", value: 2, tol: 0.2 },
+      { kind: "bodies", value: 1 },
+    ],
   },
   {
     id: "X50-gearbox", title: "Gear and housing", category: "integration", difficulty: "hard", holdout: true,
     prompt: "A 60 × 50 × 20 housing with a 12 mm shaft bore and a 2 mm wall, plus a 20-tooth gear.",
-    source: `kml 1\nunits(mm)\nhousing = ${box(60, 50, 20)} |> hole(d=12, at=(0,0))\ngear = gear(module=1.5, teeth=20, thickness=8, bore=12) |> translate(100, 0, 0)\nassert valid(housing)\nassert valid(gear)\nassert no_interference(housing, gear)`,
-    checks: [{ kind: "bodies", value: 2 }, { kind: "noInterference", value: 1 }],
+    source: `kml 1
+units(mm)
+housing = ${box(60, 50, 20)} |> shell(t=2, open=faces.top) |> hole(d=12, at=(0,0), face=faces.bottom)
+assert valid(housing)
+assert width(housing) == 60
+assert depth(housing) == 50
+assert height(housing) == 20
+assert thickness(housing) >= 1.8
+assert hole_count(housing) == 1
+assert diameter(holes(d=12)) == 12
+gear = gear(module=1.5, teeth=20, thickness=8, bore=12)
+assert valid(gear)
+assert hole_count(gear) == 1
+assert diameter(holes(d=12)) == 12
+assert width(gear) > 32.9
+assert depth(gear) > 32.9
+assert height(gear) == 8
+gear = gear |> translate(100, 0, 0)
+assert valid(gear)
+assert no_interference(housing, gear)`,
+    checks: [
+      { kind: "bodies", value: 2 },
+      { kind: "holeCount", value: 2 },
+      { kind: "holeDiameter", value: 12, tol: 0.01 },
+      { kind: "thickness", value: 2, tol: 0.2 },
+      { kind: "noInterference", value: 1 },
+    ],
   },
 ];
 
