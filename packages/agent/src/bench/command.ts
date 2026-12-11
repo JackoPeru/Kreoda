@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { BENCH_CATEGORIES, BENCH_TASKS } from "./tasks.js";
-import { runAgentBench, runKernelBench } from "./run.js";
+import { runAgentBench, runKernelBench, validateAgentBenchInteger } from "./run.js";
 import { OpenAICompatibleProvider } from "../agent/provider.js";
 
 interface CliArgs {
@@ -34,10 +34,19 @@ export async function runBenchCommand(positional: string[], args: CliArgs): Prom
   if (kind === "kernel") {
     const report = await runKernelBench({ tasks, ...(outDir ? { outDir } : {}) });
     if (json) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
-    else process.stdout.write(`KERNEL BENCHMARK ${report.summary.passed}/${report.summary.total} passed (${(report.summary.passRate * 100).toFixed(1)}%) · holdout ${report.summary.holdoutPassed}/${report.summary.holdoutTotal}\n`);
+    else process.stdout.write(`KERNEL BENCHMARK ${report.summary.passed}/${report.summary.total} passed (${((report.summary.passRate ?? 0) * 100).toFixed(1)}%) · holdout ${report.summary.holdoutPassed}/${report.summary.holdoutTotal}\n`);
     return report.summary.passed === report.summary.total ? 0 : 2;
   }
   if (kind === "agent") {
+    let attempts: number;
+    let maxIterations: number;
+    try {
+      attempts = validateAgentBenchInteger(args.flags["attempts"], "attempts");
+      maxIterations = validateAgentBenchInteger(args.flags["max-iterations"], "max-iterations");
+    } catch (error) {
+      process.stderr.write(`${(error as Error).message}\n`);
+      return 3;
+    }
     const model = typeof args.flags["model"] === "string" ? args.flags["model"] : process.env["KREODA_LLM_MODEL"];
     let provider;
     if (model) {
@@ -51,17 +60,23 @@ export async function runBenchCommand(positional: string[], args: CliArgs): Prom
     const report = await runAgentBench({
       ...(provider ? { provider } : {}),
       tasks,
-      attempts: Number(args.flags["attempts"] ?? 1),
-      maxIterations: Number(args.flags["max-iterations"] ?? 8),
+      attempts,
+      maxIterations,
       ...(outDir ? { outDir } : {}),
     });
     if (json) process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
     else {
-      process.stdout.write(`AGENT BENCHMARK ${report.summary.passed}/${report.summary.total} passed (${(report.summary.passRate * 100).toFixed(1)}%)\n`);
+      process.stdout.write(`AGENT BENCHMARK Pass@1 ${formatMetric(report.summary.passAt1)} · Pass@3 ${formatMetric(report.summary.passAt3)} · final ${formatMetric(report.summary.finalSuccess)}\n`);
       for (const n of report.notes) process.stdout.write(`  ${n}\n`);
     }
-    return report.summary.passed === report.summary.total ? 0 : 2;
+    const final = report.summary.finalSuccess;
+    return final?.measured && final.eligible === report.summary.total && final.passed === final.eligible ? 0 : 2;
   }
   process.stderr.write(`unknown bench suite ${kind}; use kernel, agent or list\n`);
   return 3;
+}
+
+function formatMetric(metric: { measured: boolean; passed: number; eligible: number; passRate: number | null; reason?: string } | undefined): string {
+  if (!metric?.measured || metric.passRate === null) return `unmeasured (${metric?.reason ?? "no eligible population"})`;
+  return `${metric.passed}/${metric.eligible} (${(metric.passRate * 100).toFixed(1)}%)`;
 }

@@ -66,16 +66,38 @@ incremental label refresh, gear bore, profile validity). Final result is the
 
 ## Agent harness
 
-`kreoda bench agent` implements Pass@k, token/tool/time accounting and a
-deterministic compliance matrix. It was **not run live** because this host has no
-LLM endpoint or credentials. With no provider it writes an explicit BLOCKED
-report and never fabricates a pass rate. This blocked artifact is saved in
-`docs/benchmarks/agent-blocked-2026-12-04/` (one task selected; the harness
-prints BLOCKED for any task). See `docs/phase-17-acceptance-gates.md`.
+`kreoda bench agent` checks each attempt against the task's declared expectations
+using measurements from the produced workspace, then records B-Rep and derived
+mesh validation. Every attempt keeps its prompt, expected checks, provider/model
+identity, budget, phases, measurements and available token/tool use. Reports do
+not include provider headers or credentials.
+
+- Pass@1 scores ordinal 1 only. An incomplete first attempt leaves that task
+  unmeasured; the report shows the eligible denominator.
+- Pass@3 scores a task when any evaluated attempt with ordinal 1–3 passes. With
+  no success in that window, it scores failure only when all three attempts
+  were evaluated and failed. Otherwise the task is unmeasured. Later success
+  does not change Pass@3.
+- `--attempts` and `--max-iterations` accept positive integers (defaults
+  1 and 8). Use at least three attempts to measure Pass@3. Final success
+  counts any independently verified success within the configured budget. A
+  failure is measured only when every configured attempt was evaluated; an
+  infrastructure failure leaves the task out of that denominator. The CLI
+  exits successfully only when the full selected task population is measured
+  and every task passes.
+- No provider or `ScriptedProvider` means Pass@1, Pass@3 and final-success
+  rates are unmeasured, not zero-percent agent performance.
+- Export tasks require an agent-produced artifact and a fresh independent
+  verification. Incremental tasks start from `task.source` and require both an
+  incremental model call and preserved target feature identity. Missing proof
+  is reported as unverified and fails that gate.
+
+`ScriptedProvider` validates the harness against the real kernel; it is not an
+agentic measurement. See `docs/phase-17-acceptance-gates.md`.
 
 ## Forma comparison
 
-Same-model, same-prompt, same-budget head-to-head was **not run** (requires a
-Forma build and model credentials). Do not compare Kreoda's 50/50 kernel result
-to Forma's 12-model mesh-model agent benchmark; they measure different layers.
-See `docs/kreoda-vs-forma.md`.
+A paired Flash Next pilot used the same P01 prompt and budgets for Kreoda and
+Forma. Results include both per-turn traces, FreeCAD geometry checks and a
+separate cylinder kernel comparison. The full matched suite remains open.
+[Paired pilot](paired-pilot-2026-12-05.json) · [Capability matrix](../kreoda-vs-forma.md)
