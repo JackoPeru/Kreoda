@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { test, type TestContext } from "node:test";
@@ -17,9 +17,10 @@ function fixture(t: TestContext) {
 
 test("allows workspace root, relative/absolute paths, and new nested directories", (t) => {
   const { workDir } = fixture(t);
-  assert.equal(resolveWorkspacePath(workDir, "."), resolve(workDir));
-  assert.equal(resolveWorkspacePath(workDir, join("new", "nested", "model.icad")), resolve(workDir, "new", "nested", "model.icad"));
-  assert.equal(resolveWorkspacePath(workDir, join(workDir, "absolute", "render.png")), resolve(workDir, "absolute", "render.png"));
+  const canonical = realpathSync.native(workDir);
+  assert.equal(resolveWorkspacePath(workDir, "."), canonical);
+  assert.equal(resolveWorkspacePath(workDir, join("new", "nested", "model.icad")), join(canonical, "new", "nested", "model.icad"));
+  assert.equal(resolveWorkspacePath(workDir, join(workDir, "absolute", "render.png")), join(canonical, "absolute", "render.png"));
 });
 
 test("rejects lexical traversal outside the workspace", (t) => {
@@ -43,7 +44,7 @@ test("accepts an in-workspace junction and returns its resolved target", { skip:
   const target = join(workDir, "real");
   mkdirSync(target);
   symlinkSync(target, join(workDir, "alias"), "junction");
-  assert.equal(resolveWorkspacePath(workDir, "alias\\new\\artifact.step"), resolve(target, "new", "artifact.step"));
+  assert.equal(resolveWorkspacePath(workDir, "alias\\new\\artifact.step"), join(realpathSync.native(target), "new", "artifact.step"));
 });
 
 test("rejects a dangling directory junction", { skip: process.platform !== "win32" }, (t) => {
