@@ -70,6 +70,13 @@ test("MCP stdio exposes 5 tools under the token target and runs a model", async 
     assert.ok(Math.abs(vol.volumeMm3 - 24000) < 1e-6);
     const tx = await rpc(proc, lines, { jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "transaction", arguments: { action: "status" } } });
     assert.equal(JSON.parse(tx.result.content[0].text).revision, 1);
+    const features = await rpc(proc, lines, {
+      jsonrpc: "2.0", id: 7, method: "tools/call",
+      params: { name: "inspect", arguments: { method: "features" } },
+    });
+    const items = JSON.parse(features.result.content[0].text);
+    assert.equal(items[0].id, body.symbols.b.featureId);
+    assert.deepEqual(features.result.structuredContent, { items });
   } finally {
     proc.kill();
     rmSync(dir, { recursive: true, force: true });

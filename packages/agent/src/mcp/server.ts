@@ -139,9 +139,11 @@ export class McpServer {
           throw Object.assign(new Error(`unknown tool ${name}`), { code: -32602 });
       }
       const text = JSON.stringify(result);
+      const structuredContent = Array.isArray(result) ? { items: result }
+        : result && typeof result === "object" ? result : { value: result };
       return {
         content: [{ type: "text", text: text.length > 400_000 ? `${text.slice(0, 400_000)}…TRUNCATED` : text }],
-        structuredContent: result,
+        structuredContent,
         isError: false,
       };
     } catch (error) {
