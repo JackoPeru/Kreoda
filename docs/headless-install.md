@@ -187,5 +187,30 @@ node scripts/run-dotnet-tests.mjs
 node packages/agent/bin/kreoda.mjs bench kernel --out ./bench-results/kernel
 ```
 
-Known gates not covered by this document: a real Ubuntu Server run, a live LLM
-agent run, external GUI MCP clients, and physical Desktop/Quest interaction.
+The portable x64 Linux bundle and test evidence are available from the
+[Ubuntu 24.04 headless workflow](https://github.com/JackoPeru/Kreoda/actions/runs/48871077937).
+The [acceptance report](phase-17-acceptance-gates.md) records current hardware,
+client and live-model coverage.
+
+## 8. Reproduce the paired CAD benchmark
+
+Build the agent package and the native Kreoda core first. Build the Forma MCP
+executable from revision `5cecae80d791c63d0e9524996b51a3183d6f472c`.
+Use an installation of FreeCAD whose Python can import `FreeCAD`, `Import`
+and `Part`, and provide an SDK install with
+`@modelcontextprotocol/sdk` 1.32.2. Set `KREODA_LLM_BASE_URL` and
+`KREODA_LLM_MODEL` to the same OpenAI-compatible provider and model for all
+candidates. Use `KREODA_LLM_API_KEY` only if that provider requires it.
+
+```bash
+node scripts/bench-compare-cad.mjs \
+  --forma-mcp "<path-to-forma-mcp>" --forma-source "<forma-checkout>" \
+  --sdk-node-modules "<path-to-sdk-node_modules>" --freecad-python "<freecad-python>" \
+  --kreoda-core "<compiled-core>" --out .codex/tmp/paired-benchmark \
+  --attempts 3 --iterations 3 --max-tokens 1024
+```
+
+For a pilot, add `--only P01-box --attempts 1` in place of the three-attempt
+setting. Every run creates a new directory with configuration, tool traces,
+binary hashes, the STEP artifacts FreeCAD measured, and the scoring report.
+The report keeps unavailable measurements out of the eligible denominators.

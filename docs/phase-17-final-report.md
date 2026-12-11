@@ -127,14 +127,18 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
 
 ## 4. Residual limits and open gates
 
-1. **Live agent benchmark**: no provider/credentials; agent runs only with the
-   scripted test provider. No agentic success rate is claimed.
-2. **Ubuntu Server**: no WSL distro/Docker on this host; source instructions are
-   provided but the Linux execution gate is open.
-3. **External MCP clients**: raw MCP protocol harness passes; Claude Code/
-   Desktop, Codex and live Hermes were not installed/configured here.
-4. **Live Desktop/Quest co-editing from standalone MCP**: not implemented; the
-   existing authenticated Hermes/session bridge remains the live path.
+1. **Live agent benchmark**: Flash Next ran on one matched pilot. The latest
+   retry received HTTP 429 in both engines before their first tool call. A
+   full-suite autonomous success rate is unmeasured.
+2. **Ubuntu Server**: Ubuntu 24.04 CI passed the no-display OCCT and Agent
+   tests, kernel holdouts and the relocated x64 package.
+   [Workflow and artifact](https://github.com/JackoPeru/Kreoda/actions/runs/48871077937)
+3. **External MCP clients**: the official MCP SDK worked with stdio, the
+   authoritative OCCT core and the live Desktop relay. Application-specific
+   Claude Code/Desktop, Codex and Hermes verification remains open.
+4. **Live Desktop/Quest co-editing**: the authenticated Desktop relay passed
+   staged isolation, atomic commit, peer publication and grouped Undo. The
+   peer was software; physical Quest execution remains open.
 5. **Helical threads**: native `thread(...)` performs a swept helical B-Rep
    with ISO metric basic-profile geometry, ISO-derived flats and depths; a native section test verifies the crest advances one turn
    per pitch. `threaded_rod`/`threaded_hole` remain faster square-thread helpers.
@@ -144,8 +148,11 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
    `surface_trim`, `surface_extend` and `surface_thicken` are now lowered to the
    native surface commands. Surface loft, sweep, offset, trim and extend have a
    dedicated KML end-to-end test; extrude/thicken has its own; sew is covered in open and solid modes.
-7. **Forma head-to-head**: not run; no build/model credentials/budget parity.
-8. **Hardware**: physical Desktop/Quest acceptance remains as in prior reports.
+7. **Forma head-to-head**: the real-model pilot and scripted harness runs have
+   independent geometry results. A matched full-suite run is still open.
+   [Comparative report](kreoda-vs-forma.md)
+8. **Hardware**: hidden Windows Desktop E2E passed. The headset was unavailable
+   to ADB during the follow-up.
 9. **Blueprint HLR**: raster-approximate, labelled on the sheet.
 10. **Print**: overhang/bridge/stability are heuristics; infill, warpage,
     strength and slicer-specific behavior are not simulated.
@@ -154,6 +161,6 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
 
 **GO** for the implemented headless AI layer and kernel reliability.
 
-**NO-GO** for the full mission acceptance, because live agent, Ubuntu, external
-clients/live collaboration remain unverified; thread tolerance classes are out of scope. The system is honest about those gaps: no synthetic results were
-produced.
+**NO-GO** for full mission acceptance. The matched autonomous suite,
+application-specific MCP checks and physical Quest verification remain open.
+[Acceptance gates](phase-17-acceptance-gates.md)
