@@ -128,6 +128,15 @@ std::string saveRpc(const std::string& req, const std::string& doc, const std::s
   return rpc(nlohmann::json{{"protocolVersion", 1}, {"requestId", req}, {"documentId", doc}, {"type", 10}, {"path", path}}.dump());
 }
 
+std::string saveWithKmlRpc(const std::string& req, const std::string& doc,
+                           const std::string& path,
+                           const std::string& kmlStateJson) {
+  return rpc(nlohmann::json{{"protocolVersion", 1}, {"requestId", req},
+                            {"documentId", doc}, {"type", 10},
+                            {"path", path},
+                            {"kmlStateJson", kmlStateJson}}.dump());
+}
+
 #if defined(_WIN32)
 std::string saveWithReferencesRpc(const std::string& req,
                                   const std::string& doc,
@@ -805,6 +814,119 @@ TEST(Torture10, ReferenceMetadata100CyclesAndFailedSave) {
   const auto failedOpen = openRpc("refs-bad-open", "references-loaded", badPath);
   EXPECT_FALSE(ok(failedOpen));
   EXPECT_EQ(kreoda::DocumentStore::instance().referencePlanesJson(), references);
+  fs::remove_all(dir, ec);
+}
+
+TEST(Torture10, KmlStateRoundTripOmissionDeletionLegacyAndFailures) {
+  const fs::path dir = fs::temp_directory_path() / "kreoda-kml-state";
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+  ASSERT_TRUE(fs::create_directories(dir, ec)) << ec.message();
+  const std::string path = (dir / "state.icad").generic_string();
+  const std::string state =
+      "{\"schemaVersion\":1,\"nodes\":[{\"id\":\"kml-a\","
+      "\"text\":\"quote \\\" slash \\\\ newline\\n\","
+      "\"children\":[1,{\"enabled\":true}]}]}";
+
+  NewDoc("kml-seed");
+  EXPECT_FALSE(kreoda::DocumentStore::instance().kmlStateJson().has_value());
+  const auto saved = saveWithKmlRpc("kml-save", "kml-seed", path, state);
+  ASSERT_TRUE(ok(saved)) << saved;
+  ASSERT_TRUE(kreoda::DocumentStore::instance().kmlStateJson().has_value());
+  EXPECT_EQ(*kreoda::DocumentStore::instance().kmlStateJson(), state);
+
+  NewDoc("kml-open");
+  const auto opened = openRpc("kml-open-state", "kml-open", path);
+  ASSERT_TRUE(ok(opened)) << opened;
+  const auto openedJson = nlohmann::json::parse(opened);
+  ASSERT_TRUE(openedJson.contains("kmlStateJson"));
+  ASSERT_TRUE(openedJson.at("kmlStateJson").is_string());
+  EXPECT_EQ(openedJson.at("kmlStateJson").get<std::string>(), state);
+  ASSERT_TRUE(kreoda::DocumentStore::instance().kmlStateJson().has_value());
+  EXPECT_EQ(*kreoda::DocumentStore::instance().kmlStateJson(), state);
+
+  // An older Desktop client omits the field; its next atomic save keeps KML.
+  const auto omittedSave = saveRpc("kml-save-omitted", "kml-open", path);
+  ASSERT_TRUE(ok(omittedSave)) << omittedSave;
+  NewDoc("kml-omitted-open");
+  const auto openedAfterOmission =
+      openRpc("kml-open-omitted", "kml-omitted-open", path);
+  ASSERT_TRUE(ok(openedAfterOmission)) << openedAfterOmission;
+  EXPECT_EQ(nlohmann::json::parse(openedAfterOmission)
+                .at("kmlStateJson").get<std::string>(), state);
+
+  // Present empty string is explicit deletion, distinct from an absent key.
+  const std::string deletedPath = (dir / "deleted.icad").generic_string();
+  const auto deletedSave =
+      saveWithKmlRpc("kml-delete", "kml-omitted-open", deletedPath, "");
+  ASSERT_TRUE(ok(deletedSave)) << deletedSave;
+  ASSERT_TRUE(kreoda::DocumentStore::instance().kmlStateJson().has_value());
+  EXPECT_TRUE(kreoda::DocumentStore::instance().kmlStateJson()->empty());
+  NewDoc("kml-deleted-open");
+  const auto openedDeleted =
+      openRpc("kml-open-deleted", "kml-deleted-open", deletedPath);
+  ASSERT_TRUE(ok(openedDeleted)) << openedDeleted;
+  const auto openedDeletedJson = nlohmann::json::parse(openedDeleted);
+  ASSERT_TRUE(openedDeletedJson.contains("kmlStateJson"));
+  ASSERT_TRUE(openedDeletedJson.at("kmlStateJson").is_string());
+  EXPECT_TRUE(openedDeletedJson.at("kmlStateJson").get<std::string>().empty());
+  ASSERT_TRUE(kreoda::DocumentStore::instance().kmlStateJson().has_value());
+  EXPECT_TRUE(kreoda::DocumentStore::instance().kmlStateJson()->empty());
+
+  // New/legacy documents with no manifest key stay absent through Open.
+  const std::string legacyPath = (dir / "legacy.icad").generic_string();
+  NewDoc("kml-legacy-seed");
+  const auto legacySave =
+      saveRpc("kml-save-legacy", "kml-legacy-seed", legacyPath);
+  ASSERT_TRUE(ok(legacySave)) << legacySave;
+  NewDoc("kml-legacy-open");
+  const auto legacyOpen =
+      openRpc("kml-open-legacy", "kml-legacy-open", legacyPath);
+  ASSERT_TRUE(ok(legacyOpen)) << legacyOpen;
+  EXPECT_FALSE(nlohmann::json::parse(legacyOpen).contains("kmlStateJson"));
+  EXPECT_FALSE(kreoda::DocumentStore::instance().kmlStateJson().has_value());
+
+  // Invalid/null request values and failed saves/opens do not change state.
+  NewDoc("kml-failure-seed");
+  const auto failureSeed =
+      saveWithKmlRpc("kml-failure-seed-save", "kml-failure-seed", path, state);
+  ASSERT_TRUE(ok(failureSeed)) << failureSeed;
+  const std::string nullField = nlohmann::json{
+      {"protocolVersion", 1}, {"requestId", "kml-null"},
+      {"documentId", "kml-failure-seed"}, {"type", 10}, {"path", path},
+      {"kmlStateJson", nullptr}}.dump();
+  EXPECT_FALSE(ok(rpc(nullField)));
+  ASSERT_TRUE(kreoda::DocumentStore::instance().kmlStateJson().has_value());
+  EXPECT_EQ(*kreoda::DocumentStore::instance().kmlStateJson(), state);
+
+  const fs::path blockedPath = dir / "blocked.icad";
+  ASSERT_TRUE(fs::create_directory(blockedPath, ec)) << ec.message();
+  const auto failedSave = saveWithKmlRpc(
+      "kml-failed-save", "kml-failure-seed", blockedPath.generic_string(),
+      "replacement");
+  EXPECT_FALSE(ok(failedSave)) << failedSave;
+  ASSERT_TRUE(kreoda::DocumentStore::instance().kmlStateJson().has_value());
+  EXPECT_EQ(*kreoda::DocumentStore::instance().kmlStateJson(), state);
+  const auto failedOpen =
+      openRpc("kml-failed-open", "kml-failure-seed",
+              blockedPath.generic_string());
+  EXPECT_FALSE(ok(failedOpen)) << failedOpen;
+  ASSERT_TRUE(kreoda::DocumentStore::instance().kmlStateJson().has_value());
+  EXPECT_EQ(*kreoda::DocumentStore::instance().kmlStateJson(), state);
+
+  const fs::path invalidStepPath = dir / "invalid.step";
+  {
+    std::ofstream invalidStep(invalidStepPath, std::ios::binary);
+    ASSERT_TRUE(invalidStep.is_open());
+    invalidStep << "not a STEP document";
+  }
+  const auto failedImport =
+      openRpc("kml-failed-import", "kml-failure-seed",
+              invalidStepPath.generic_string());
+  EXPECT_FALSE(ok(failedImport)) << failedImport;
+  ASSERT_TRUE(kreoda::DocumentStore::instance().kmlStateJson().has_value());
+  EXPECT_EQ(*kreoda::DocumentStore::instance().kmlStateJson(), state);
+
   fs::remove_all(dir, ec);
 }
 

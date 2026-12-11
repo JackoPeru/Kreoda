@@ -29,6 +29,7 @@ void DocumentStore::create(const std::string& documentId) {
   TheFeatureGraph().clear();  // no nodes, no dirty state (§53)
   revision_ = 0;
   referencePlanesJson_ = "[]";
+  kmlStateJson_.reset();
   features_.clear();
   hiddenFeatures_.clear();
 }
@@ -84,6 +85,16 @@ std::string DocumentStore::referencePlanesJson() const {
 void DocumentStore::setReferencePlanesJson(const std::string& json) {
   std::lock_guard<std::mutex> lock(mutex_);
   referencePlanesJson_ = json;
+}
+
+std::optional<std::string> DocumentStore::kmlStateJson() const {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return kmlStateJson_;
+}
+
+void DocumentStore::setKmlStateJson(const std::optional<std::string>& json) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  kmlStateJson_ = json;
 }
 
 void DocumentStore::restoreSnapshot(

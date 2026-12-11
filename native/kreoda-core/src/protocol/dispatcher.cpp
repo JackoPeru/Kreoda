@@ -482,13 +482,19 @@ std::string feature_list_body() {
   return os.str();
 }
 
-std::string manifest_json(const std::string& documentId, const std::string& references) {
+std::string manifest_json(
+    const std::string& documentId, const std::string& references,
+    const std::optional<std::string>& kmlStateJson) {
   std::ostringstream os;
   os << std::setprecision(17);
   os << "{\"format\":\"kreoda-project\",\"schemaVersion\":1,"
      << "\"appVersion\":\"0.1.0\",\"documentId\":\"" << escape(documentId)
      << "\",\"units\":\"mm\",\"bodies\":" << SerializeBodiesJson()
-     << ",\"referencePlanesJson\":\"" << escape(references) << "\"}";
+     << ",\"referencePlanesJson\":\"" << escape(references) << "\"";
+  if (kmlStateJson) {
+    os << ",\"kmlStateJson\":\"" << escape(*kmlStateJson) << "\"";
+  }
+  os << "}";
   return os.str();
 }
 
@@ -536,6 +542,7 @@ struct DocSnapshot {
   int64_t revision = 0;
   std::string docId;
   std::string references;
+  std::optional<std::string> kmlStateJson;
   std::string ocafBackupDir;
   std::string ocafBackupXbf;
   bool hasOcafBackup = false;
@@ -553,6 +560,7 @@ DocSnapshot takeDocSnapshot(const std::string& docId) {
   s.revision = DocumentStore::instance().snapshotRevision();
   s.docId = DocumentStore::instance().snapshotDocumentId();
   s.references = DocumentStore::instance().referencePlanesJson();
+  s.kmlStateJson = DocumentStore::instance().kmlStateJson();
   (void)docId;
   s.hadContent = !s.shapes.empty() || !s.sketches.empty() || !s.datums.empty();
 #if KREODA_WITH_OCCT
@@ -587,6 +595,7 @@ void restoreDocSnapshot(const DocSnapshot& s) {
   for (const auto& e : s.exprs) ExpressionStore::instance().set(e.featureId, e.paramName, e.expression);
   DocumentStore::instance().restoreSnapshot(s.docId, s.revision, s.registry);
   DocumentStore::instance().setReferencePlanesJson(s.references);
+  DocumentStore::instance().setKmlStateJson(s.kmlStateJson);
 #if KREODA_WITH_OCCT
   if (s.hasOcafBackup) {
     std::vector<ShapeRecord> recs;
@@ -1251,9 +1260,18 @@ static std::vector<uint8_t> handle_command_typed(const Json& requestJson) {
       const std::string references = json_string_field_strict(
           requestJson, "referencePlanesJson",
           DocumentStore::instance().referencePlanesJson());
+      std::optional<std::string> kmlStateJson =
+          DocumentStore::instance().kmlStateJson();
+      if (json_has_key(requestJson, "kmlStateJson")) {
+        kmlStateJson = json_string_field_strict(requestJson, "kmlStateJson");
+      }
       if (references.size() > 100 * 1024 * 1024) {
         return make_response(requestId, "error",
                              error_body("SAVE_FAILED", "reference metadata too large"));
+      }
+      if (kmlStateJson && kmlStateJson->size() > 100 * 1024 * 1024) {
+        return make_response(requestId, "error",
+                             error_body("SAVE_FAILED", "KML metadata too large"));
       }
       std::error_code ec;
       const std::string tmp = uniqueTempDir("kreoda-save", ec);
@@ -1269,7 +1287,8 @@ static std::vector<uint8_t> handle_command_typed(const Json& requestJson) {
                              error_body("SAVE_FAILED", error));
       }
       fs::create_directories(fs::path(path).parent_path(), ec);
-      const std::string manifest = manifest_json(documentId, references);
+      const std::string manifest =
+          manifest_json(documentId, references, kmlStateJson);
       if (!saveAtomically(
               path,
               [&](const std::string& tmp, std::string* e) {
@@ -1282,6 +1301,7 @@ static std::vector<uint8_t> handle_command_typed(const Json& requestJson) {
       }
       fs::remove_all(tmp, ec);
       DocumentStore::instance().setReferencePlanesJson(references);
+      DocumentStore::instance().setKmlStateJson(kmlStateJson);
       std::ostringstream body;
       body << "\"path\":\"" << escape(path) << "\"," << feature_list_body();
       return make_response(requestId, "ok", body.str());
@@ -1424,12 +1444,37 @@ static std::vector<uint8_t> handle_command_typed(const Json& requestJson) {
         return make_response(requestId, "error",
                              error_body("OPEN_FAILED", error));
       }
-      const std::string references = json_string_field_strict(manifest, "referencePlanesJson", "[]");
+      const Json manifestFields = Json::parse(manifest, nullptr, false);
+      if (!manifestFields.is_object()) {
+        fs::remove_all(tmp, ec);
+        discardDocSnapshot(backup);
+        return make_response(requestId, "error",
+                             error_body("OPEN_FAILED", "invalid manifest JSON"));
+      }
+      const std::string references =
+          json_string_field_strict(manifest, "referencePlanesJson", "[]");
+      std::optional<std::string> kmlStateJson;
+      if (manifestFields.contains("kmlStateJson")) {
+        if (!manifestFields.at("kmlStateJson").is_string()) {
+          fs::remove_all(tmp, ec);
+          discardDocSnapshot(backup);
+          return make_response(requestId, "error",
+                               error_body("OPEN_FAILED",
+                                          "KML metadata must be a JSON string"));
+        }
+        kmlStateJson = manifestFields.at("kmlStateJson").get<std::string>();
+      }
       if (references.size() > 100 * 1024 * 1024) {
         fs::remove_all(tmp, ec);
         discardDocSnapshot(backup);
         return make_response(requestId, "error",
                              error_body("OPEN_FAILED", "reference metadata too large"));
+      }
+      if (kmlStateJson && kmlStateJson->size() > 100 * 1024 * 1024) {
+        fs::remove_all(tmp, ec);
+        discardDocSnapshot(backup);
+        return make_response(requestId, "error",
+                             error_body("OPEN_FAILED", "KML metadata too large"));
       }
       std::vector<SketchFeature> sketches;
       std::vector<DatumRecord> datums;
@@ -1507,9 +1552,14 @@ static std::vector<uint8_t> handle_command_typed(const Json& requestJson) {
       discardDocSnapshot(backup);
       fs::remove_all(tmp, ec);
       DocumentStore::instance().setReferencePlanesJson(references);
+      DocumentStore::instance().setKmlStateJson(kmlStateJson);
       std::ostringstream body;
       body << "\"path\":\"" << escape(path) << "\",\"referencePlanesJson\":\""
-           << escape(references) << "\"," << feature_list_body();
+           << escape(references) << "\",";
+      if (kmlStateJson) {
+        body << "\"kmlStateJson\":\"" << escape(*kmlStateJson) << "\",";
+      }
+      body << feature_list_body();
       return make_response(requestId, "ok", body.str());
     }
     case kSetFeatureParameter: {

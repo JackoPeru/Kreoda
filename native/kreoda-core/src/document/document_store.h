@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 
@@ -31,6 +32,8 @@ class DocumentStore {
   std::string snapshotDocumentId() const;
   std::string referencePlanesJson() const;
   void setReferencePlanesJson(const std::string& json);
+  std::optional<std::string> kmlStateJson() const;
+  void setKmlStateJson(const std::optional<std::string>& json);
   // Headless/AI feature visibility (e.g. a boolean tool or a consumed
   // instance). Body visibility stays authoritative for body tips.
   void setFeatureHidden(const std::string& featureId, bool hidden);
@@ -44,6 +47,7 @@ class DocumentStore {
   std::string documentId_ = "doc-phase1";
   int64_t revision_ = 0;
   std::string referencePlanesJson_ = "[]";
+  std::optional<std::string> kmlStateJson_;
   std::map<std::string, std::string> features_;
   std::set<std::string> hiddenFeatures_;
 };
