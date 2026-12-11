@@ -61,6 +61,8 @@ to version 1.
 mm. Suffixes are always available: `3mm`, `2.5cm`, `0.1in`, `45deg`, `0.785rad`.
 Lengths compile to millimetres; angles compile to degrees. Bare numbers inside
 angle parameters are degrees.
+Scientific notation is available for finite values, including tolerances
+such as `1e-6` and dimensions such as `1e-3mm`.
 
 ## Values and expressions
 

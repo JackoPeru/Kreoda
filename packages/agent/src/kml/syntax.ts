@@ -167,6 +167,25 @@ export class Lexer {
         this.advance();
       }
     }
+    if (/^[eE]$/.test(this.source[this.i] ?? "")) {
+      raw += this.source[this.i];
+      this.advance();
+      if (this.source[this.i] === "+" || this.source[this.i] === "-") {
+        raw += this.source[this.i];
+        this.advance();
+      }
+      if (!/[0-9]/.test(this.source[this.i] ?? "")) {
+        throw new KmlDiagnostic("KML_LEX", "incomplete exponent", start.line, start.column);
+      }
+      while (/[0-9]/.test(this.source[this.i] ?? "")) {
+        raw += this.source[this.i];
+        this.advance();
+      }
+    }
+    const value = Number(raw);
+    if (!Number.isFinite(value)) {
+      throw new KmlDiagnostic("KML_LEX", "numeric literal is not finite", start.line, start.column);
+    }
     let unit: string | undefined;
     if (/[A-Za-z]/.test(this.source[this.i] ?? "")) {
       unit = "";
@@ -178,7 +197,7 @@ export class Lexer {
         throw new KmlDiagnostic("KML_UNIT", `unknown unit ${JSON.stringify(unit)}`, this.line, this.column);
       }
     }
-    return { type: "number", value: Number(raw), ...(unit ? { unit } : {}), ...start } as Token;
+    return { type: "number", value, ...(unit ? { unit } : {}), ...start } as Token;
   }
 
   private ident(): Token {

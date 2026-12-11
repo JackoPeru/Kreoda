@@ -60,7 +60,8 @@ array ::= "[" line-gap (expr (line-gap "," line-gap expr)*)? line-gap "]"
 object ::= "{" line-gap (object-entry (line-gap "," line-gap object-entry)*)? line-gap "}"
 object-entry ::= (ident | string) hspace ":" hspace expr
 
-number ::= digit+ ("." digit*)? unit?
+number ::= digit+ ("." digit*)? exponent? unit?
+exponent ::= [eE] [+-]? digit+
 unit ::= "mm" | "cm" | "m" | "in" | "deg" | "rad"
 boolean ::= "true" | "false"
 string ::= "\"" ([^"\\\n] | "\\" [^\n])* "\"" | "'" ([^'\\\n] | "\\" [^\n])* "'"

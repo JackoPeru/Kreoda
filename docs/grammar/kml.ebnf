@@ -106,7 +106,8 @@ object           = "{" , line_gap ,
                    line_gap , "}" ;
 object_entry     = ( identifier | string ) , ":" , expression ;
 
-number           = digit , { digit } , [ "." , { digit } ] , [ unit ] ;
+number           = digit , { digit } , [ "." , { digit } ] , [ exponent ] , [ unit ] ;
+exponent         = ( "e" | "E" ) , [ "+" | "-" ] , digit , { digit } ;
 unit             = "mm" | "cm" | "m" | "in" | "deg" | "rad" ;
 boolean          = "true" | "false" ;
 string           = double_string | single_string ;
