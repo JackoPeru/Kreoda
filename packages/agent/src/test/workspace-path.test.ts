@@ -24,7 +24,7 @@ test("allows workspace root, relative/absolute paths, and new nested directories
 
 test("rejects lexical traversal outside the workspace", (t) => {
   const { workDir } = fixture(t);
-  assert.throws(() => resolveWorkspacePath(workDir, "..\\outside\\secret.txt"), { code: "PATH_OUTSIDE_WORKSPACE" });
+  assert.throws(() => resolveWorkspacePath(workDir, join("..", "outside", "secret.txt")), { code: "PATH_OUTSIDE_WORKSPACE" });
 });
 
 test("allowOutside permits an absolute path outside the workspace", (t) => {
