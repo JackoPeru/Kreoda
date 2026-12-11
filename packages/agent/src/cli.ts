@@ -130,43 +130,37 @@ async function main(): Promise<number> {
     const project = str(args, "project") ?? `${abs.slice(0, -extname(abs).length)}.icad`;
     const existed = existsSync(project);
     let incremental = bool(args, "incremental");
-    if (existed && !incremental && !bool(args, "rebuild")) {
-      const stateExists = existsSync(`${project}.kmlstate.json`);
-      if (stateExists) {
-        incremental = true;
-        process.stderr.write(`note: existing project found; applying an incremental edit (${project})\n`);
-      } else {
-        fail(`project ${project} exists but has no KML state; pass --rebuild (checkpoint + fresh document) or a new --project`, 3);
-      }
-    }
     const outputDir = resolve(str(args, "out") ?? process.cwd());
     const w = new Workspace({ projectPath: resolve(project), workDir: outputDir });
-    await w.open();
-    if (bool(args, "rebuild") && existed) {
-      const cp = await w.checkpoint("pre-rebuild");
-      process.stderr.write(`checkpoint: ${cp.path}\n`);
-      await w.close();
-      const fs = await import("node:fs/promises");
-      await fs.rename(project, `${project}.pre-rebuild-${Date.now()}.bak`).catch(() => undefined);
-      await fs.rm(`${project}.kmlstate.json`, { force: true });
-      const fresh = new Workspace({ projectPath: resolve(project), workDir: resolve(str(args, "out") ?? process.cwd()) });
-      await fresh.open();
-      const report = await fresh.evaluate(source, { incremental: false, strict: !bool(args, "no-strict"), save: !bool(args, "no-save"), scriptPath: abs, verifyExports: true });
-      await fresh.close();
-      print(args, report);
+    try {
+      await w.open();
+      if (bool(args, "rebuild") && existed) {
+        const cp = await w.checkpoint("pre-rebuild");
+        process.stderr.write(`checkpoint: ${cp.path}\n`);
+        await w.close();
+        await w.open(true);
+        incremental = false;
+      } else if (existed && !incremental) {
+        if (!w.kmlState) {
+          process.stderr.write(`project ${project} exists but has no KML state; pass --rebuild (checkpoint + fresh document) or a new --project\n`);
+          return 3;
+        }
+        incremental = true;
+        process.stderr.write(`note: existing project found; applying an incremental edit (${project})\n`);
+      }
+      const report = await w.evaluate(source, {
+        incremental,
+        strict: !bool(args, "no-strict"),
+        save: !bool(args, "no-save"),
+        scriptPath: abs,
+        verifyExports: true,
+      });
+      if (!json(args)) printEvalHuman(report);
+      else print(args, report);
       return exitFor(report);
+    } finally {
+      await w.close();
     }
-    const report = await w.evaluate(source, {
-      incremental,
-      strict: !bool(args, "no-strict"),
-      save: !bool(args, "no-save"),
-      scriptPath: abs,
-      verifyExports: true,
-    });
-    await w.close();
-    if (!json(args)) printEvalHuman(report);
-    else print(args, report);
-    return exitFor(report);
   }
   if (command === "inspect") {
     const project = args.positional[1] ?? fail("inspect needs a project");

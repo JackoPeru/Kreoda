@@ -72,10 +72,10 @@ and does not change the canonical B-Rep model.
 4. Assertions call native B-Rep queries (`validateFeature`, `measureVolume`,
    `measureMinimumThickness`, `measureDistance`, `measureInterferences`, …).
 5. Any failed mandatory assertion throws; the native transaction is rolled back.
-6. On commit, the project `.icad` and `.kmlstate.json` (symbols, labels,
-   signatures, hidden tools) are persisted as separate filesystem operations.
-   They do not share one atomic filesystem commit. Pair consistency and crash
-   recovery remain open integrity gates.
+6. On save, the core writes KML symbols, labels, signatures and hidden tools
+   into the ICAD manifest and publishes it atomically with the OCAF document.
+   The loader can migrate legacy sidecars on the next save. A failed disk
+   publish is reported separately from the commit in memory.
 7. Export requests run after commit. A standalone export error can be reported
    after the model transaction has committed. Independent parsing and fresh
    core re-import still verify successful exports. Render requests use the

@@ -1,5 +1,6 @@
-import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile, stat } from "node:fs/promises";
+import { dirname, extname, join, resolve } from "node:path";
 import { CoreSession, CoreError, type Snapshot } from "../core/session.js";
 import { findCoreBinary } from "../core/locate.js";
 import { compileKml, type CompileResult } from "../kml/compile.js";
@@ -9,6 +10,7 @@ import { renderToFiles, loadRenderBodies, type RenderRequestOptions } from "../r
 import { validateModel, type ValidationReport } from "../quality/validate.js";
 import { checkMeshForPrint, meshStats, PRINT_PROFILES, suggestOrientations, type Finding, type PrintProfile } from "../quality/print.js";
 import { verifyExport, type ExportVerification } from "../quality/export.js";
+import { resolveWorkspacePath } from "./workspace-path.js";
 
 export interface WorkspaceOptions {
   coreBinary?: string;
@@ -50,6 +52,8 @@ export class Workspace {
   private session: CoreSession | null = null;
   private opening: Promise<Snapshot> | null = null;
   private state: KmlState | null = null;
+  private readonly undoStates: (KmlState | null)[] = [];
+  private readonly redoStates: (KmlState | null)[] = [];
   private outerTx: string | null = null;
   private outerBefore: { snapshot: Snapshot; state: KmlState | null } | null = null;
   private snap: Snapshot | null = null;
@@ -57,7 +61,8 @@ export class Workspace {
 
   constructor(opts: WorkspaceOptions = {}) {
     this.coreBinary = opts.coreBinary ?? findCoreBinary(opts.workDir ?? process.cwd());
-    this.projectPath = opts.projectPath ? resolve(opts.projectPath) : undefined;
+    const projectPath = opts.projectPath ? resolve(opts.projectPath) : undefined;
+    this.projectPath = projectPath ? resolveWorkspacePath(dirname(projectPath), projectPath, opts.allowOutside) : undefined;
     this.workDir = resolve(opts.workDir ?? (this.projectPath ? dirname(this.projectPath) : process.cwd()));
     this.allowOutside = opts.allowOutside ?? false;
     this.documentId = opts.documentId ?? "headless";
@@ -76,23 +81,16 @@ export class Workspace {
     return this.snap;
   }
 
-  async open(): Promise<Snapshot> {
+  async open(fresh = false): Promise<Snapshot> {
     if (this.opening) return this.opening;
     if (this.session) return this.snapshot;
     const s = new CoreSession(this.coreBinary, this.documentId);
     this.session = s;
     const opening = (async (): Promise<Snapshot> => {
-      this.snap = await s.start(this.projectPath);
-      if (this.projectPath) {
-        await this.loadState();
-        // Hidden consumed tools are a KML presentation concern; re-apply them
-        // after reopening the native document.
-        for (const featureId of this.state?.hidden ?? []) {
-          if (!this.snap.features.some((f) => f.featureId === featureId)) continue;
-          await s.command(65, { featureId, visible: false }).catch(() => undefined);
-        }
-        if (this.state?.hidden?.length) this.snap = await s.snapshot();
-      }
+      const path = fresh ? undefined : this.projectPath;
+      this.snap = await s.start(path);
+      this.state = path ? await readProjectState(path, s.openedKmlStateJson, this.snap) : null;
+      this.snap = await this.restoreVisibility(s, this.snap, this.state);
       return this.snapshot;
     })();
     this.opening = opening;
@@ -102,6 +100,7 @@ export class Workspace {
       if (this.session === s) {
         this.session = null;
         this.snap = null;
+        this.state = null;
       }
       await s.close().catch(() => undefined);
       throw error;
@@ -121,6 +120,8 @@ export class Workspace {
     this.session = null;
     this.outerTx = null;
     this.outerBefore = null;
+    this.undoStates.length = 0;
+    this.redoStates.length = 0;
   }
 
   async evaluate(source: string, opts: EvaluationOptions = {}): Promise<EvaluationReport> {
@@ -217,17 +218,26 @@ export class Workspace {
       };
     }
     this.snap = await this.refresh();
+    if (result.committed && this.snap.revision !== snap.revision) this.rememberCommit(this.state);
     this.state = result.state;
     if (!result.staged && opts.save !== false && this.projectPath) {
-      await this.current.save(this.projectPath);
-      await this.writeState();
+      try {
+        await this.saveProject();
+      } catch (error) {
+        return {
+          compile: { diagnostics: compile.diagnostics, plan: compile.plan, symbols: compile.symbols },
+          ok: false, committed: result.committed, revision: this.snap.revision,
+          asserts: result.asserts, warnings: result.warnings, symbols: result.symbols, exports: [], renders: [],
+          error: { code: "SAVE_FAILED", message: `Model committed in memory. Project save failed: ${(error as Error).message}` },
+        };
+      }
     }
     const exports: EvaluationReport["exports"] = [];
     for (const request of result.exports) {
       try {
         const path = this.safePath(request.path);
         await mkdir(dirname(path), { recursive: true });
-        await this.current.save(path);
+        await this.saveTo(path);
         const verification = request.verify && opts.verifyExports !== false
           ? await verifyExport(this.current, path, this.coreBinary, request.format)
           : undefined;
@@ -242,7 +252,7 @@ export class Workspace {
     }
     const renders: EvaluationReport["renders"] = [];
     for (const request of result.renders) {
-      const artifacts = await renderToFiles(this.current, this.safePath(request.path), request.options as RenderRequestOptions);
+      const artifacts = await renderToFiles(this.current, this.safePath(request.path), request.options as RenderRequestOptions, undefined, (path) => this.safePath(path));
       renders.push(...artifacts.files.map((f) => ({ path: f.path, kind: f.kind, bytes: f.bytes })));
     }
     const failedAssert = result.asserts.filter((a) => !a.ok);
@@ -282,7 +292,7 @@ export class Workspace {
     });
   }
 
-  async commitTransaction(): Promise<{ transactionId: string; revision: number }> {
+  async commitTransaction(): Promise<{ transactionId: string; revision: number; saveError?: string }> {
     return this.withTransactionControl(async () => {
       if (!this.outerTx) throw new CoreError("NO_TRANSACTION", "no workspace transaction is open");
       const id = this.outerTx;
@@ -299,13 +309,18 @@ export class Workspace {
         if (!this.current.hasTransaction(id) && this.current.hasConfirmedRollback(id)) await this.restoreTransactionBackup();
         throw error;
       }
+      const before = this.outerBefore;
       this.outerTx = null;
       this.outerBefore = null;
       this.snap = await this.current.snapshot();
+      if (before && this.snap.revision !== before.snapshot.revision) this.rememberCommit(before.state);
       if (this.state) this.state.revision = this.snap.revision;
       if (this.projectPath) {
-        await this.current.save(this.projectPath);
-        await this.writeState();
+        try {
+          await this.saveProject();
+        } catch (error) {
+          return { transactionId: id, revision: this.snap.revision, saveError: (error as Error).message };
+        }
       }
       return { transactionId: id, revision: this.snap.revision };
     });
@@ -366,24 +381,36 @@ export class Workspace {
     if (this.transactionState === "unknown") throw new CoreError("TRANSACTION_STATE_UNKNOWN", `${action} is unavailable while transaction state is unknown`);
   }
 
-  async undo(): Promise<{ revision: number }> {
-    if (this.outerTx) throw new CoreError("TRANSACTION_OPEN", "commit or rollback the open transaction first");
-    await this.current.command(8, {});
-    this.snap = await this.current.snapshot();
-    if (this.projectPath) {
-      await this.current.save(this.projectPath);
-      await this.writeState();
-    }
-    return { revision: this.snap.revision };
+  async undo(): Promise<{ revision: number; saveError?: string }> {
+    return this.applyHistory(8, this.undoStates, this.redoStates);
   }
 
-  async redo(): Promise<{ revision: number }> {
+  async redo(): Promise<{ revision: number; saveError?: string }> {
+    return this.applyHistory(9, this.redoStates, this.undoStates);
+  }
+
+  private rememberCommit(previous: KmlState | null): void {
+    this.undoStates.push(previous);
+    this.redoStates.length = 0;
+  }
+
+  private async applyHistory(command: 8 | 9, from: (KmlState | null)[], to: (KmlState | null)[]): Promise<{ revision: number; saveError?: string }> {
     if (this.outerTx) throw new CoreError("TRANSACTION_OPEN", "commit or rollback the open transaction first");
-    await this.current.command(9, {});
+    await this.open();
+    const before = await this.refresh();
+    await this.current.command(command, {});
     this.snap = await this.current.snapshot();
-    if (this.projectPath) {
-      await this.current.save(this.projectPath);
-      await this.writeState();
+    if (before.revision !== this.snap.revision) {
+      to.push(this.state);
+      const previous = from.pop();
+      this.state = restrictState(previous === undefined ? this.state : previous, this.snap);
+      if (this.projectPath) {
+        try {
+          await this.saveProject();
+        } catch (error) {
+          return { revision: this.snap.revision, saveError: (error as Error).message };
+        }
+      }
     }
     return { revision: this.snap.revision };
   }
@@ -391,26 +418,42 @@ export class Workspace {
   async checkpoint(label = "checkpoint"): Promise<{ path: string; revision: number }> {
     this.rejectTransactionOutput("checkpoint");
     if (!this.projectPath) throw new Error("checkpoint requires a project path");
-    await this.saveProject();
-    const dir = join(dirname(this.projectPath), ".kreoda-checkpoints");
+    await this.open();
+    const root = dirname(this.projectPath);
+    const dir = resolveWorkspacePath(root, ".kreoda-checkpoints", this.allowOutside);
     await mkdir(dir, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
     const base = this.projectPath.split(/[\\/]/).pop() ?? "model.icad";
-    const path = join(dir, `${stamp}-${label.replace(/[^A-Za-z0-9_-]/g, "_")}-${base}`);
-    await copyFile(this.projectPath, path);
+    const path = resolveWorkspacePath(root, join(dir, `${stamp}-${label.replace(/[^A-Za-z0-9_-]/g, "_")}-${randomUUID()}-${base}`), this.allowOutside);
+    await this.saveTo(path);
     return { path, revision: this.snapshot.revision };
   }
 
   async restoreCheckpoint(path: string): Promise<Snapshot> {
     this.rejectTransactionOutput("restore");
     const p = this.safePath(path);
-    await this.session?.close();
+    if (!(await stat(p)).isFile()) throw new CoreError("BAD_PATH", "checkpoint must be a file");
     const s = new CoreSession(this.coreBinary, this.documentId);
-    this.session = s;
-    this.snap = await s.start(p);
-    if (this.projectPath && p !== this.projectPath) {
-      await s.save(this.projectPath);
+    let restored: Snapshot;
+    let state: KmlState | null;
+    try {
+      restored = await s.start(p);
+      state = await readProjectState(p, s.openedKmlStateJson, restored);
+      restored = await this.restoreVisibility(s, restored, state);
+      if (this.projectPath && p !== this.projectPath) {
+        const target = resolveWorkspacePath(dirname(this.projectPath), this.projectPath, this.allowOutside);
+        await s.save(target, state ? JSON.stringify(restrictState(state, restored)) : "");
+      }
+    } catch (error) {
+      await s.close().catch(() => undefined);
+      throw error;
     }
+    await this.session?.close();
+    this.session = s;
+    this.snap = restored;
+    this.state = state;
+    this.undoStates.length = 0;
+    this.redoStates.length = 0;
     return this.snap;
   }
 
@@ -418,9 +461,11 @@ export class Workspace {
     this.rejectTransactionOutput("save");
     if (!path) throw new Error("no project path configured");
     if (!this.session) await this.open();
-    const target = this.safePath(path);
+    const target = path === this.projectPath
+      ? resolveWorkspacePath(dirname(path), path, this.allowOutside)
+      : this.safePath(path);
     await mkdir(dirname(target), { recursive: true });
-    await this.current.save(target);
+    await this.saveTo(target);
     return target;
   }
 
@@ -436,7 +481,7 @@ export class Workspace {
     await mkdir(dirname(target), { recursive: true });
     const ext = format.toLowerCase();
     if (!["icad", "step", "stp", "stl", "3mf", "obj", "gltf", "glb"].includes(ext)) throw new Error(`unsupported export format ${format}`);
-    await this.current.save(target);
+    await this.saveTo(target);
     return verify
       ? verifyExport(this.current, target, this.coreBinary, ext === "stp" ? "step" : ext)
       : { ok: true, path: target, format: ext, bytes: (await stat(target)).size, checks: [] };
@@ -445,7 +490,7 @@ export class Workspace {
   async render(path: string, opts: RenderRequestOptions = {}): Promise<{ files: { path: string; kind: string; bytes: number }[]; warnings: string[] }> {
     this.rejectTransactionOutput("render");
     if (!this.session) await this.open();
-    return renderToFiles(this.current, this.safePath(path), opts);
+    return renderToFiles(this.current, this.safePath(path), opts, undefined, (target) => this.safePath(target));
   }
 
   async printCheck(opts: {
@@ -512,7 +557,7 @@ export class Workspace {
     const orientations = first ? suggestOrientations(first, profile) : [];
     let visualMap: string | undefined;
     if (opts.visualPath && bodies.length > 0) {
-      const artifacts = await renderToFiles(this.current, this.safePath(opts.visualPath), { views: ["iso", "front"], width: 900, height: 700 }, triangleColors);
+      const artifacts = await renderToFiles(this.current, this.safePath(opts.visualPath), { views: ["iso", "front"], width: 900, height: 700 }, triangleColors, (target) => this.safePath(target));
       visualMap = artifacts.files[0]?.path;
     }
     return { profile, material, findings, summary, orientations, massEstimateG: mass || null, ...(visualMap ? { visualMap } : {}) };
@@ -626,23 +671,18 @@ export class Workspace {
     }
   }
 
-  private async loadState(): Promise<void> {
-    if (!this.projectPath) return;
-    const p = statePath(this.projectPath);
-    try {
-      const text = await readFile(p, "utf8");
-      const parsed = JSON.parse(text) as KmlState;
-      if (parsed.version === 1) this.state = parsed;
-    } catch {
-      this.state = null;
+  private async restoreVisibility(session: CoreSession, snapshot: Snapshot, state: KmlState | null): Promise<Snapshot> {
+    const missing = snapshot.features.filter((feature) => !feature.hidden && state?.hidden?.includes(feature.featureId));
+    for (const feature of missing) {
+      await session.command(65, { featureId: feature.featureId, visible: false });
     }
+    return missing.length ? session.snapshot() : snapshot;
   }
 
-  private async writeState(): Promise<void> {
-    if (!this.projectPath || !this.state) return;
-    const p = statePath(this.projectPath);
-    await mkdir(dirname(p), { recursive: true });
-    await writeFile(p, JSON.stringify(this.state, null, 2), "utf8");
+  private async saveTo(path: string): Promise<void> {
+    const extension = extname(path).toLowerCase();
+    const state = extension === ".icad" || !extension ? restrictState(this.state, this.snapshot) : null;
+    await this.current.save(path, state ? JSON.stringify(state) : "");
   }
 
   get kmlState(): KmlState | null {
@@ -650,17 +690,42 @@ export class Workspace {
   }
 
   safePath(raw: string): string {
-    const p = isAbsolute(raw) ? resolve(raw) : resolve(this.workDir, raw);
-    if (!this.allowOutside) {
-      const rel = relative(this.workDir, p);
-      if (rel.startsWith("..") || isAbsolute(rel)) throw new Error(`path escapes the workspace: ${raw}`);
-    }
-    return p;
+    return resolveWorkspacePath(this.workDir, raw, this.allowOutside);
   }
 }
 
-function statePath(project: string): string {
-  return `${project}.kmlstate.json`;
+async function readProjectState(path: string, embedded: string | undefined, snapshot: Snapshot): Promise<KmlState | null> {
+  try {
+    const text = embedded ?? await readFile(resolveWorkspacePath(dirname(path), `${path}.kmlstate.json`), "utf8");
+    const state = JSON.parse(text) as KmlState | null;
+    if (state?.version !== 1 || typeof state.scriptHash !== "string" ||
+        !isStateMap(state.symbols) || !isStateMap(state.ops) ||
+        (state.labels !== undefined && !isStateMap(state.labels)) ||
+        (state.hidden !== undefined && !Array.isArray(state.hidden))) return null;
+    return restrictState(state, snapshot);
+  } catch {
+    return null;
+  }
+}
+
+function isStateMap(value: unknown): value is Record<string, { featureId: string }> {
+  return value !== null && typeof value === "object" && !Array.isArray(value) &&
+    Object.values(value).every((entry) => entry && typeof entry.featureId === "string");
+}
+
+function restrictState(state: KmlState | null, snapshot: Snapshot): KmlState | null {
+  if (!state) return null;
+  const surviving = new Set(snapshot.features.map((feature) => feature.featureId));
+  const keep = <T extends { featureId: string }>(entries: Record<string, T>): Record<string, T> =>
+    Object.fromEntries(Object.entries(entries).filter(([, entry]) => surviving.has(entry.featureId)));
+  return {
+    ...state,
+    symbols: keep(state.symbols),
+    ops: keep(state.ops),
+    ...(state.labels ? { labels: keep(state.labels) } : {}),
+    ...(state.hidden ? { hidden: state.hidden.filter((id) => surviving.has(id)) } : {}),
+    revision: snapshot.revision,
+  };
 }
 
 function compactFeature(f: Snapshot["features"][number]): Record<string, unknown> {

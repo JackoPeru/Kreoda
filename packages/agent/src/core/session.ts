@@ -232,6 +232,7 @@ export class CoreSession {
     if (path && existsSync(path)) {
       const opened = await this.rawRequest(COMMAND.OpenDocument, { path });
       if (opened.status !== "ok") throw new CoreError(String(opened.errorCode ?? "OPEN_FAILED"), String(opened.errorMessage ?? "open failed"), opened);
+      if (typeof opened["kmlStateJson"] === "string") this.openedKmlStateJson = opened["kmlStateJson"];
     } else {
       const created = await this.rawRequest(COMMAND.CreateDocument, {});
       if (created.status !== "ok") throw new CoreError("CREATE_DOCUMENT_FAILED", String(created.errorMessage ?? "create failed"), created);
@@ -395,8 +396,10 @@ export class CoreSession {
     return r["result"] as T;
   }
 
-  async save(path: string): Promise<void> {
-    const r = await this.command(COMMAND.SaveDocument, { path });
+  openedKmlStateJson?: string;
+
+  async save(path: string, kmlStateJson?: string): Promise<void> {
+    const r = await this.command(COMMAND.SaveDocument, { path, ...(kmlStateJson !== undefined ? { kmlStateJson } : {}) });
     if (r.status !== "ok") throw new CoreError("SAVE_FAILED", String(r.errorMessage));
   }
 

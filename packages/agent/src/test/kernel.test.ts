@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Workspace } from "../api/workspace.js";
@@ -75,7 +75,6 @@ test("workspace reconciles an authoritative stale owner and can begin again", as
     const before = await w.refresh();
     const stateBefore = structuredClone(w.kmlState);
     const projectBefore = readFileSync(join(dir, "model.icad"));
-    const sidecarBefore = readFileSync(join(dir, "model.icad.kmlstate.json"));
 
     const { transactionId } = await w.beginTransaction("stale-owner");
     const staged = await w.evaluate("kml 1\nunits(mm)\npending = box(20, 10, 10)\n", { strict: true });
@@ -112,7 +111,7 @@ test("workspace reconciles an authoritative stale owner and can begin again", as
     assert.equal(after.revision, before.revision);
     assert.deepEqual(after.features.map((feature) => feature.featureId), before.features.map((feature) => feature.featureId));
     assert.deepEqual(readFileSync(join(dir, "model.icad")), projectBefore);
-    assert.deepEqual(readFileSync(join(dir, "model.icad.kmlstate.json")), sidecarBefore);
+    assert.equal(existsSync(join(dir, "model.icad.kmlstate.json")), false);
 
     await w.beginTransaction("after-stale-owner");
     await w.rollbackTransaction();
@@ -129,7 +128,6 @@ test("NO_TRANSACTION while resolving a lost commit keeps transaction state unkno
     const initial = await w.evaluate("kml 1\nunits(mm)\nbase = box(10, 10, 10)\n", { strict: true, save: true });
     assert.equal(initial.ok, true, JSON.stringify(initial.error));
     const projectBefore = readFileSync(join(dir, "model.icad"));
-    const sidecarBefore = readFileSync(join(dir, "model.icad.kmlstate.json"));
     const { transactionId } = await w.beginTransaction("lost-commit");
     const staged = await w.evaluate("kml 1\nunits(mm)\npending = box(20, 10, 10)\n", { strict: true });
     assert.equal(staged.staged, true);
@@ -166,7 +164,7 @@ test("NO_TRANSACTION while resolving a lost commit keeps transaction state unkno
     assert.equal(w.transactionState, "unknown");
     assert.deepEqual(w.kmlState, stagedState);
     assert.deepEqual(readFileSync(join(dir, "model.icad")), projectBefore);
-    assert.deepEqual(readFileSync(join(dir, "model.icad.kmlstate.json")), sidecarBefore);
+    assert.equal(existsSync(join(dir, "model.icad.kmlstate.json")), false);
     await assert.rejects(w.beginTransaction("must-stay-blocked"), (error: unknown) => error instanceof CoreError && error.code === "TRANSACTION_BUSY");
   } finally {
     await w.close();
@@ -224,7 +222,6 @@ test("tainted commit is acknowledged rollback and workspace state is restored", 
     const before = await w.refresh();
     const stateBefore = structuredClone(w.kmlState);
     const projectBefore = readFileSync(join(dir, "model.icad"));
-    const sidecarBefore = readFileSync(join(dir, "model.icad.kmlstate.json"));
     const { transactionId } = await w.beginTransaction("tainted-commit");
     const session = (w as unknown as { session: CoreSession }).session;
 
@@ -245,7 +242,7 @@ test("tainted commit is acknowledged rollback and workspace state is restored", 
     assert.equal(after.revision, before.revision);
     assert.deepEqual(after.features.map((feature) => feature.featureId), before.features.map((feature) => feature.featureId));
     assert.deepEqual(readFileSync(join(dir, "model.icad")), projectBefore);
-    assert.deepEqual(readFileSync(join(dir, "model.icad.kmlstate.json")), sidecarBefore);
+    assert.equal(existsSync(join(dir, "model.icad.kmlstate.json")), false);
 
     await w.beginTransaction("after-taint");
     await w.rollbackTransaction();
@@ -318,6 +315,74 @@ assert diameter(h1) == 8mm
   assert.ok(Math.abs((hole.paramsMm[0] ?? 0) - 10) < 1e-6);
   await w.close();
   rmSync(dir, { recursive: true, force: true });
+});
+
+test("ICAD stores incremental KML state and restores it with a checkpoint", async () => {
+  const { w, dir } = tempWorkspace();
+  const project = join(dir, "model.icad");
+  const sidecar = `${project}.kmlstate.json`;
+  try {
+    const seed = await w.evaluate("part = box(10,20,30)", { save: false });
+    assert.equal(seed.ok, true);
+    const id = seed.symbols["part"]!.featureId;
+    await w.current.save(project);
+    writeFileSync(sidecar, JSON.stringify(w.kmlState)); // Legacy archive without embedded metadata.
+    await w.close();
+    await w.open();
+    assert.equal(w.kmlState?.labels?.["part"]?.featureId, id);
+    await w.saveProject();
+    writeFileSync(sidecar, "obsolete");
+    await w.close();
+    await w.open();
+    assert.equal(w.kmlState?.labels?.["part"]?.featureId, id);
+    const original = readFileSync(project);
+    const checkpoint = await w.checkpoint();
+    assert.deepEqual(readFileSync(project), original);
+
+    const edit = await w.evaluate("set part.width = 15", { incremental: true });
+    assert.equal(edit.ok, true, JSON.stringify(edit.error));
+    assert.equal((await w.current.query<{ volumeMm3: number }>("measureVolume", { featureId: id })).volumeMm3, 9000);
+    await w.undo();
+    assert.equal((await w.current.query<{ volumeMm3: number }>("measureVolume", { featureId: id })).volumeMm3, 6000);
+    await w.redo();
+    assert.equal((await w.current.query<{ volumeMm3: number }>("measureVolume", { featureId: id })).volumeMm3, 9000);
+
+    const invalid = join(dir, "invalid.icad");
+    writeFileSync(invalid, "broken");
+    const edited = readFileSync(project);
+    await assert.rejects(w.restoreCheckpoint(invalid));
+    assert.deepEqual(readFileSync(project), edited);
+    assert.equal((await w.current.query<{ volumeMm3: number }>("measureVolume", { featureId: id })).volumeMm3, 9000);
+
+    await w.restoreCheckpoint(checkpoint.path);
+    assert.equal(w.kmlState?.labels?.["part"]?.featureId, id);
+    assert.equal((await w.current.query<{ volumeMm3: number }>("measureVolume", { featureId: id })).volumeMm3, 6000);
+    assert.equal(readFileSync(sidecar, "utf8"), "obsolete");
+    await w.close();
+    await w.open();
+    assert.ok(w.current.openedKmlStateJson);
+    assert.equal(w.kmlState?.labels?.["part"]?.featureId, id);
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a failed ICAD save reports the committed in-memory model", async () => {
+  const { w, dir } = tempWorkspace();
+  try {
+    await w.open();
+    mkdirSync(join(dir, "model.icad"));
+    const result = await w.evaluate("part = box(10,20,30)");
+    assert.equal(result.ok, false);
+    assert.equal(result.committed, true);
+    assert.equal(result.error?.code, "SAVE_FAILED");
+    assert.equal((await w.refresh()).features.length, 1);
+    assert.equal(existsSync(join(dir, "model.icad.kmlstate.json")), false);
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("export verifies STL and renders a CPU PNG", async () => {

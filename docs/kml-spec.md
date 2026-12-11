@@ -216,13 +216,15 @@ set body.width = 120
 set h1.diameter = 10
 ```
 
-The runtime resolves the symbol from the persisted KML state
-(`<project>.kmlstate.json`), walks the parameter history from the current tip,
+The runtime resolves the symbol from the KML state in the ICAD manifest,
+walks the parameter history from the current tip,
 and calls the native `SetFeatureParameter`. Rebuilds propagate through the
 existing feature DAG; unchanged features are not recreated. Structural changes
 (selector/topology changes) return `KML_REBUILD_REQUIRED` instead of silently
 destroying history. A full re-evaluation is explicit (`--rebuild` in the CLI,
-which checkpoints first).
+which checkpoints first). A failed rebuild leaves the previous ICAD intact.
+Older projects can load a companion `<project>.kmlstate.json` when their
+manifest has no KML state. A subsequent save embeds the state in ICAD.
 
 ## Exports and rendering
 

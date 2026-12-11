@@ -91,7 +91,7 @@ test("MCP model joins an explicit transaction and stages before commit", async (
     assert.equal(initialBody.ok, true, JSON.stringify(initialBody));
     const beforeRevision = initialBody.revision;
     const projectBefore = readFileSync(project);
-    const stateBefore = readFileSync(statePath);
+    assert.equal(existsSync(statePath), false);
 
     const begin = await rpc(active.proc, active.lines, {
       jsonrpc: "2.0", id: 3, method: "tools/call",
@@ -109,7 +109,7 @@ test("MCP model joins an explicit transaction and stages before commit", async (
     assert.equal(stagedBody.staged, true);
     assert.equal(existsSync(project), true);
     assert.deepEqual(readFileSync(project), projectBefore);
-    assert.deepEqual(readFileSync(statePath), stateBefore);
+    assert.equal(existsSync(statePath), false);
 
     const second = await rpc(active.proc, active.lines, {
       jsonrpc: "2.0", id: 5, method: "tools/call",
@@ -129,7 +129,7 @@ test("MCP model joins an explicit transaction and stages before commit", async (
     assert.equal(stagedStatus.featureCount, 3);
     assert.equal(stagedStatus.transactionState, "open");
     assert.deepEqual(readFileSync(project), projectBefore);
-    assert.deepEqual(readFileSync(statePath), stateBefore);
+    assert.equal(existsSync(statePath), false);
 
     const forbiddenExport = await rpc(active.proc, active.lines, {
       jsonrpc: "2.0", id: 7, method: "tools/call",
