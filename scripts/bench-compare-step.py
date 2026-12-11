@@ -15,6 +15,59 @@ RECTANGULAR_SHELLS = {"C09-enclosure", "C10-tray", "I37-wall-edit", "X49-enclosu
 ROUND_SHELLS = {"C11-cup", "C15-planter"}
 
 
+def compare_reference(part, vector, shape, task_id):
+    """Measure overlap with analytic fixtures derived from the shared prompts."""
+    origin = shape.BoundBox.Center
+    plates = {
+        "P01-box": (100, 50, 20, []),
+        "P05-hole": (60, 40, 20, [(0, 0, 8)]),
+        "P06-fourholes": (100, 60, 20, [(x, y, 4) for x in (-40, 40) for y in (-20, 20)]),
+        "P47-grid": (80, 80, 5, [(x, y, 6) for x in (-20, 0, 20) for y in (-20, 0, 20)]),
+        "P48-fancover": (120, 120, 5, [(0, 0, 100)] + [(x, y, 4) for x in (-55, 55) for y in (-55, 55)]),
+    }
+    if task_id in plates:
+        width, depth, height, holes = plates[task_id]
+        base = origin + vector(-width / 2, -depth / 2, -height / 2)
+        reference = part.makeBox(width, depth, height, base)
+        if holes:
+            cutters = [part.makeCylinder(diameter / 2, height + 2, origin + vector(x, y, -height / 2 - 1))
+                       for x, y, diameter in holes]
+            reference = reference.cut(cutters)
+    elif task_id == "P02-cylinder":
+        reference = part.makeCylinder(10, 40, origin + vector(0, 0, -20))
+    elif task_id == "P03-sphere":
+        reference = part.makeSphere(15, origin)
+    elif task_id == "P04-lprofile":
+        profile = [(0, 0), (40, 0), (40, 10), (10, 10), (10, 30), (0, 30), (0, 0)]
+        wire = part.makePolygon([origin + vector(x - 20, y - 15, -5) for x, y in profile])
+        reference = part.Face(wire).extrude(vector(0, 0, 10))
+    else:
+        return None
+
+    measurement = {"basis": "Analytic FreeCAD solid from shared dimensions; bounding-box centre aligned, no rotation."}
+    try:
+        if not reference.isValid() or len(reference.Solids) != 1:
+            raise ValueError("invalid reference")
+        overlap = number(shape.common(reference).Volume)
+        reference_volume = number(reference.Volume)
+        actual_volume = number(shape.Volume)
+        union = reference_volume + actual_volume - overlap
+        symmetric_difference = union - overlap
+        if union <= 0 or symmetric_difference < -1e-5 or overlap < 0:
+            raise ValueError("inconsistent overlap")
+        measurement.update({
+            "status": "measured",
+            "referenceVolumeMm3": reference_volume,
+            "intersectionVolumeMm3": overlap,
+            "unionVolumeMm3": union,
+            "symmetricDifferenceMm3": max(0, symmetric_difference),
+            "volumeIoU": min(1, overlap / union),
+        })
+    except Exception as error:
+        measurement.update({"status": "unverified", "reason": f"FreeCAD overlap calculation failed ({type(error).__name__})."})
+    return measurement
+
+
 def shell_sections(part, vector, solid, rectangular):
     box = solid.BoundBox
     bounds = [(box.XMin, box.XMax), (box.YMin, box.YMax), (box.ZMin, box.ZMax)]
@@ -218,6 +271,10 @@ def verify(path, task_id, checks, assertions):
     }
     if body_count_reason:
         metrics["bodyCountReason"] = body_count_reason
+    if valid and len(solids) == 1:
+        reference = compare_reference(Part, FreeCAD.Vector, solids[0], task_id)
+        if reference:
+            metrics["referenceOverlap"] = reference
     if any(check.get("kind") in ("clearance", "noInterference") for check in checks):
         metrics["assembly"] = measure_assembly(solids)
     if task_id in RECTANGULAR_SHELLS | ROUND_SHELLS and valid:
