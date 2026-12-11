@@ -20,6 +20,24 @@ A claim is listed as PASS only with a command/run in this session.
   11779.751922 mm³ versus the analytic 11780.972451 mm³ (0.01036% error).
   An independent parse of E46's GLB found zero inconsistent directed edges
   after exact-position welding and a signed volume of 5999.999598 mm³.
+- Windows hosted regression passed at `eb6d6f90`. The real Desktop section
+  test verified zero triangles with opposed winding and 92 successful
+  production picks through the blind-hole cap aperture.
+  [Windows workflow](https://github.com/JackoPeru/Kreoda/actions/runs/48799494794)
+- The native ICAD metadata change at `191a3b6` passed 462/462 CTest cases
+  on Windows. The native wire probe verified preservation, explicit
+  clearing, legacy omission and failed-save recovery on the same core build.
+  [Ubuntu workflow for that commit](https://github.com/JackoPeru/Kreoda/actions/runs/48804147099)
+- The revised X49 and X50 fixtures passed 2/2 holdouts at `46a9f5f`.
+  The checks measured the 2 mm walls in both fixtures, four 3 mm bores in
+  the enclosure, and two 12 mm bores and zero interference in the gearbox.
+- The KML direct-call fixture and existing enclosure passed the GBNF
+  validator from llama.cpp `ad4b0a30` at `25828ac`. The validator
+  rejected an incomplete call; Kreoda compiled the valid fixture.
+- The Windows agent suite passed 52/52 tests with the guidance at `94663f6`.
+  The official MCP SDK listed five tools, whose compact JSON serialization
+  measured 432 `o200k_base` tokens with tiktoken 0.12.0. The internal
+  schema proxy measured 995.
 
 ## Verified software gates
 
@@ -35,7 +53,7 @@ A claim is listed as PASS only with a command/run in this session.
 | 8 | Export verification STEP/STL/3MF/OBJ/GLB | kernel tasks E43–E46 + independent parse/re-import | PASS |
 | 9 | 3D print checks | enclosure demo: 0 errors/1 warning/2 info, mass estimate, visual map | PASS |
 | 10 | MCP stdio with 5 tools | raw MCP test: initialize/list/spec/model/inspect/transaction | PASS |
-| 11 | MCP schema budget | 976 `kreoda-proxy-v1` tokens (<1000); tokenizer identified | PASS (proxy metric) |
+| 11 | MCP schema budget | 432 `o200k_base` tokens from SDK listTools; 995 `kreoda-proxy-v1` tokens at `94663f6` | PASS |
 | 12 | CLI headless | `kreoda eval/validate/print-check/render/export/bench` executed | PASS |
 | 13 | Kernel benchmark ≥50 tasks | 50/50, holdout 2/2; report in `docs/benchmarks/` | PASS |
 | 14 | Existing native regressions | CTest **458/458**, 35.04 s | PASS |
