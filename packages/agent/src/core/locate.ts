@@ -14,6 +14,11 @@ export function findCoreBinary(start = process.cwd()): string {
     process.platform === "win32"
       ? ["kreoda-core.exe"]
       : ["kreoda-core"];
+  const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  for (const name of names) {
+    const bundled = join(packageRoot, "native", name);
+    if (existsSync(bundled) && statSync(bundled).isFile()) return bundled;
+  }
   const roots = [resolve(start), resolve(process.cwd())];
   try {
     roots.push(resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", ".."));

@@ -66,10 +66,19 @@ export KREODA_CORE="$PWD/native/kreoda-core/build/Release/kreoda-core"   # Windo
 # export KREODA_CORE="$PWD/native/kreoda-core/build/kreoda-core"         # Linux
 ```
 
-In production, package `packages/agent/dist`, `packages/agent/bin`, the native
-core and its shared libraries together. Keep the core directory writable only by
-the service user; the headless layer writes projects/artifacts through checked
-paths.
+To assemble a portable installation, pass the compiled agent directory, the
+matching native core, and a new destination. The Windows build's DLLs must be
+beside the native executable before packaging.
+
+```bash
+node scripts/package-headless.mjs packages/agent native/kreoda-core/build/kreoda-core ./headless-bundle
+node ./headless-bundle/bin/kreoda.mjs --version
+```
+
+On Windows, pass `native/kreoda-core/build/Release/kreoda-core.exe`. The bundle
+requires Node.js 22 or later. On Linux, install the system libraries listed by
+`ldd headless-bundle/native/kreoda-core` for the target distribution. The launcher
+locates the bundled native core when run from another working directory.
 
 ## 3. First model and checks
 
@@ -96,6 +105,27 @@ Use `node /absolute/path/packages/agent/bin/kreoda.mjs mcp
 See `clients/mcp/` for Claude Code/Desktop, Codex, Hermes and generic
 OpenAI-compatible examples. The server speaks MCP over stdio; it never opens a
 network listener by default.
+
+To co-edit the open Desktop document, enable the Desktop session listener and
+use a trusted device identity provisioned through its existing `pair` flow.
+Provide that device's ID and credential as environment variables in the process
+that launches MCP.
+
+```text
+KREODA_RELAY_DEVICE_ID
+KREODA_RELAY_CREDENTIAL
+node /absolute/path/packages/agent/bin/kreoda.mjs mcp --relay ws://127.0.0.1:PORT --workdir /absolute/path/work
+```
+
+Use the Desktop PC's assigned private IPv4 address when its LAN listener
+also serves Quest and the agent runs on the PC. A remote agent needs a TLS
+WebSocket endpoint or an encrypted tunnel terminating at loopback. The same
+`--relay` option works for the autonomous `agent` command.
+
+Live operations modify the authoritative Desktop session. The owner can
+inspect staged changes and other clients see the committed revision.
+Desktop owns opening, saving and exporting the project. Local CPU rendering
+is available through MCP.
 
 Security defaults:
 

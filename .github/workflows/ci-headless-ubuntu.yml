@@ -139,6 +139,36 @@ jobs:
             node packages/agent/bin/kreoda.mjs bench kernel --holdout-only \
               --out artifacts/headless-ci/kernel-holdout 2>&1 | tee artifacts/headless-ci/kernel-holdout.log
 
+      - name: Package and run the headless bundle
+        run: |
+          set -o pipefail
+          bundle="$GITHUB_WORKSPACE/artifacts/headless-ci/bundle"
+          smoke="$GITHUB_WORKSPACE/artifacts/headless-ci/portable-smoke"
+          node scripts/package-headless.mjs packages/agent native/kreoda-core/build/kreoda-core "$bundle"
+          ldd "$bundle/native/kreoda-core" | tee artifacts/headless-ci/portable-libraries.log
+          if grep -F "$GITHUB_WORKSPACE/native/" artifacts/headless-ci/portable-libraries.log; then
+            echo 'The relocated core still depends on the source build tree.' >&2
+            exit 1
+          fi
+          mkdir -p "$smoke"
+          cd "$smoke"
+          unset KREODA_CORE DISPLAY WAYLAND_DISPLAY
+          node "$bundle/bin/kreoda.mjs" --version | tee version.log
+          cat > smoke.kml <<'KML'
+          body = box(10mm, 20mm, 30mm)
+          assert near(volume(body), 6000, 1e-6)
+          KML
+          node "$bundle/bin/kreoda.mjs" eval smoke.kml --project model.icad --json | tee eval.json
+          node "$bundle/bin/kreoda.mjs" validate model.icad --json | tee validate.json
+          tar -C "$(dirname "$bundle")" -czf "$GITHUB_WORKSPACE/artifacts/kreoda-headless-linux-x64.tar.gz" bundle
+
+      - name: Upload Linux headless bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: kreoda-headless-linux-x64
+          path: artifacts/kreoda-headless-linux-x64.tar.gz
+          if-no-files-found: error
+
       - name: Upload headless evidence
         if: always()
         uses: actions/upload-artifact@v4

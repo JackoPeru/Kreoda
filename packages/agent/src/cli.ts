@@ -104,13 +104,13 @@ async function openWorkspace(project: string, workDir?: string): Promise<Workspa
 async function main(): Promise<number> {
   const args = parseArgs(process.argv.slice(2));
   const command = args.positional[0];
-  if (!command || command === "help" || command === "--help") {
-    process.stdout.write(USAGE);
-    return command ? 0 : 3;
-  }
-  if (command === "version" || command === "--version") {
+  if (command === "version" || bool(args, "version")) {
     process.stdout.write(`kreoda 0.2.0 headless · tokenizer ${TOKENIZER_ID}\n`);
     return 0;
+  }
+  if (!command || command === "help" || bool(args, "help")) {
+    process.stdout.write(USAGE);
+    return command || bool(args, "help") ? 0 : 3;
   }
   if (command === "spec") {
     const topic = args.positional[1];
