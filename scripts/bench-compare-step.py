@@ -9,6 +9,68 @@ import re
 from bench_step_assembly import measure_assembly
 
 
+# STEP preserves surfaces but has no common feature history. These fixtures
+# specify an upright, open shell, so wall and base sections can be compared.
+RECTANGULAR_SHELLS = {"C09-enclosure", "C10-tray", "I37-wall-edit", "X49-enclosure"}
+ROUND_SHELLS = {"C11-cup", "C15-planter"}
+
+
+def shell_sections(part, vector, solid, rectangular):
+    box = solid.BoundBox
+    bounds = [(box.XMin, box.XMax), (box.YMin, box.YMax), (box.ZMin, box.ZMax)]
+    spans = [high - low for low, high in bounds]
+    samples = []
+
+    def measure(fractions, axis, name):
+        begin = [low + span * fraction for (low, _), span, fraction in zip(bounds, spans, fractions)]
+        end = begin.copy()
+        begin[axis], end[axis] = bounds[axis][0] - 1, bounds[axis][1] + 1
+        cut = solid.common(part.makeLine(vector(*begin), vector(*end)))
+        # Refine same-domain faces before intersecting, but merge adjacent
+        # collinear intervals here as well for faceted STEP exports.
+        index = ("x", "y", "z")[axis]
+        intervals = sorted(
+            sorted(getattr(vertex.Point, index) - bounds[axis][0] for vertex in edge.Vertexes)
+            for edge in cut.Edges if edge.Length > 1e-6
+        )
+        merged = []
+        for low, high in intervals:
+            if merged and low <= merged[-1][1] + 1e-5:
+                merged[-1][1] = max(high, merged[-1][1])
+            else:
+                merged.append([low, high])
+        samples.append({"section": name, "materialMm": merged, "spanMm": spans[axis]})
+
+    lanes = (0.25, 0.5, 0.75) if rectangular else (0.5,)
+    for height in (0.30, 0.60, 0.85):
+        for lane in lanes:
+            measure((0.5, lane, height), 0, f"x:y={lane}:z={height}")
+            measure((lane, 0.5, height), 1, f"y:x={lane}:z={height}")
+    for x, y in ((0.5, 0.5), (0.35, 0.65), (0.65, 0.35)):
+        measure((x, y, 0.5), 2, f"z:x={x}:y={y}")
+    return samples
+
+
+def shell_check(index, expected, tolerance, sections):
+    name = f"thickness:{index}"
+    expected = number(expected)
+    if sections is None or expected is None:
+        return check_row(name, "thickness", "unverified", expected, reason="This fixture has no independent open-shell section measurement.")
+    tolerance = 0.2 if tolerance is None else tolerance
+    edges = [0.0, expected]
+    for section in sections:
+        span = section["spanMm"]
+        target = [edges] if section["section"].startswith("z:") else [edges, [span - expected, span]]
+        actual = section["materialMm"]
+        section["withinTolerance"] = len(actual) == len(target) and all(
+            abs(a - e) <= tolerance for interval, expected_interval in zip(actual, target)
+            for a, e in zip(interval, expected_interval)
+        )
+    status = "pass" if all(section["withinTolerance"] for section in sections) else "fail"
+    return check_row(name, "thickness", status, expected, sections, toleranceMm=tolerance,
+                     basis="FreeCAD solid/line intersections at fixture-defined wall and floor sections.")
+
+
 def number(value):
     try:
         value = float(value)
@@ -58,6 +120,8 @@ def verify_check(check, index, metrics):
             return check_row(f"{kind}:{index}", kind, "unverified", expected, reason=metrics.get("bodyCountReason", "FreeCAD could not count imported STEP parts"))
         ok = number(expected) is not None and actual == int(float(expected))
         return check_row(f"{kind}:{index}", kind, "pass" if ok else "fail", expected, actual, basis=metrics["bodyCountBasis"])
+    if kind == "thickness":
+        return shell_check(index, expected, tolerance, metrics.get("shellSections"))
     if kind in ("clearance", "noInterference"):
         assembly = metrics["assembly"]
         if kind == "noInterference":
@@ -73,7 +137,6 @@ def verify_check(check, index, metrics):
     reasons = {
         "holeCount": "STEP topology does not reliably identify intended holes.",
         "holeDiameter": "STEP topology does not reliably identify intended hole features.",
-        "thickness": "This verifier does not independently measure wall thickness.",
         "exportRoundTrip": "The harness STEP export does not prove the requested native-format round trip.",
     }
     return check_row(f"{kind or 'unknown'}:{index}", kind or "unknown", "unverified", expected, reason=reasons.get(kind, "No independent FreeCAD check is implemented for this requirement."))
@@ -157,6 +220,19 @@ def verify(path, task_id, checks, assertions):
         metrics["bodyCountReason"] = body_count_reason
     if any(check.get("kind") in ("clearance", "noInterference") for check in checks):
         metrics["assembly"] = measure_assembly(solids)
+    if task_id in RECTANGULAR_SHELLS | ROUND_SHELLS and valid:
+        # X49 has separate corner bosses. The outer shell is the sole solid
+        # spanning all six faces of the model's bounding box.
+        coordinates = ("XMin", "YMin", "ZMin", "XMax", "YMax", "ZMax")
+        shells = []
+        for solid in solids:
+            bounds = solid.BoundBox
+            if all(abs(getattr(bounds, key) - getattr(box, key)) < 1e-5 for key in coordinates):
+                shells.append(solid)
+        if len(shells) == 1:
+            metrics["shellSections"] = shell_sections(
+                Part, FreeCAD.Vector, shells[0].removeSplitter(), task_id in RECTANGULAR_SHELLS
+            )
     rows = [check_row("geometry", "geometry", "pass" if valid else "fail", "valid nonempty solid B-Rep", {"valid": valid, "solidCount": len(solids)})]
     rows.extend(verify_check(check, index + 1, metrics) for index, check in enumerate(checks if isinstance(checks, list) else []))
     assertion_rows = []
