@@ -127,6 +127,10 @@ setup separately from the model's calls. The traces time each MCP call and
 provider response. A scripted invalid-box fixture on each engine recorded
 one rejected tool call, a corrected invocation, valid independent geometry
 and FINAL.
+The benchmark now measures sampled peak resident memory during modelling.
+The scripted P01 recovery test observed both real MCP process trees,
+including the Kreoda native child. The report records the sample count and
+the measurement window for each candidate.
 The five incremental tasks now begin from independently checked starting
 parts. A scripted run verified all ten initial and final geometries across
 the two engines. Kreoda preserved the five sets of native feature IDs and
@@ -145,7 +149,7 @@ emitted FINAL for both engines across two attempts in alternating order.
 Kreoda used one modelling call and two inspection calls per attempt,
 consuming 4,154 and 4,197 tokens. Forma used one call per attempt, consuming
 3,363 and 3,377 tokens. The 50-task launch received HTTP 429 before its first
-CAD call and was stopped. [December 12 pilot](benchmarks/paired-pilot-2026-12-12.json)
+agent CAD call and was stopped. [December 12 pilot](benchmarks/paired-pilot-2026-12-12.json)
 
 Overall mission status remains **NO-GO**. Full-suite matched comparisons and
 physical Quest acceptance remain open.

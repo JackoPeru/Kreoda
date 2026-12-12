@@ -214,3 +214,10 @@ For a pilot, add `--only P01-box --attempts 1` in place of the three-attempt
 setting. Every run creates a new directory with configuration, tool traces,
 binary hashes, the STEP artifacts FreeCAD measured, and the scoring report.
 The report keeps unavailable measurements out of the eligible denominators.
+
+The runner samples the MCP process and its descendants during model calls
+when the selected Python has `psutil` installed. Set `KREODA_BENCH_PYTHON`
+to an absolute Python path to select that environment. Candidate reports
+record the peak resident bytes, sample count and interval. The sampled result
+can miss short peaks, and summing process RSS can count shared pages more
+than once.

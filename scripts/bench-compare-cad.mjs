@@ -4,6 +4,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, realpath, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { BENCH_TASKS } from "../packages/agent/dist/bench/tasks.js";
 import { EDIT_SEEDS } from "./bench-edit-seeds.mjs";
@@ -13,6 +14,10 @@ const ROOT = resolve(HERE, "..");
 const WORKSPACE_ROOT = ROOT;
 const OUTPUT_ROOT = resolve(WORKSPACE_ROOT, ".codex", "tmp");
 const PINNED_FORMA = "5cecae80d791c63d0e9524996b51a3183d6f472c";
+const PROCESS_MEMORY_INTERVAL_MS = 50;
+const PROCESS_MEMORY_INCLUSION = "Sum psutil Process.memory_info().rss for MCP PID and recursively observed descendants at each complete sample; sampler excluded.";
+const PROCESS_MEMORY_WINDOW = "Task model/eval MCP tool-call intervals, including seed modeling; unit setup, provider waits, export, and verification excluded.";
+const PROCESS_MEMORY_SAMPLING_NOTE = "50 ms target polling plus immediate window-boundary samples; shorter peaks between samples can be missed.";
 const MODELING_PROMPT = "You are a CAD modeler. Use the available tools to create the requested geometry as part body in millimetres. Use one modeling call where possible and keep the result editable as supported by this CAD system. Verify that the result satisfies the request. When done, reply FINAL.";
 const SYSTEM_PROMPT = `${MODELING_PROMPT} Do not write files. The harness will export the result separately.`;
 const EXPORT_PROMPT = `${MODELING_PROMPT} Use the export tool without a path when ready to export the requested format.`;
@@ -149,8 +154,8 @@ function safeChildEnv(corePath) {
 
 function removeOutputFields(tool) {
   const schema = structuredClone(tool.inputSchema ?? { type: "object", properties: {} });
-  for (const key of ["path", "paths", "out"]) delete schema.properties?.[key];
-  if (Array.isArray(schema.required)) schema.required = schema.required.filter((key) => !["path", "paths", "out"].includes(key));
+  for (const key of ["path", "paths", "out", "project"]) delete schema.properties?.[key];
+  if (Array.isArray(schema.required)) schema.required = schema.required.filter((key) => !["path", "paths", "out", "project"].includes(key));
   return { name: tool.name, description: tool.description ?? "", inputSchema: schema };
 }
 
@@ -233,7 +238,9 @@ function toolExportArgs(engine, task, directory, input) {
   return args;
 }
 
-async function safeToolCall(client, name, args, timeoutMs) {
+async function safeToolCall(client, name, args, timeoutMs, memorySampler = null) {
+  const measure = memorySampler && (name === "model" || name === "eval");
+  if (measure) await memorySampler.startWindow();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -244,7 +251,10 @@ async function safeToolCall(client, name, args, timeoutMs) {
       throw Object.assign(new Error(`MCP tool call timed out after ${timeoutMs} ms`), { code: "MCP_TIMEOUT" });
     }
     throw error;
-  } finally { clearTimeout(timer); }
+  } finally {
+    clearTimeout(timer);
+    if (measure) await memorySampler.stopWindow();
+  }
 }
 
 function timed(promise, timeoutMs, message, onTimeout) {
@@ -280,7 +290,7 @@ function sumUsage(turns) {
   return { inputTokens: sum("inputTokens"), outputTokens: sum("outputTokens"), reasoningTokens: sum("reasoningTokens"), totalTokens: sum("totalTokens") };
 }
 
-async function runAgent({ engine, task, settings, provider, client, serverTools, sessionDir, common }) {
+async function runAgent({ engine, task, settings, provider, client, serverTools, sessionDir, common, memorySampler }) {
   const llmTools = toOpenAiTools(serverTools);
   const byName = new Map(serverTools.map((tool) => [tool.name, tool]));
   const turns = [];
@@ -316,9 +326,11 @@ async function runAgent({ engine, task, settings, provider, client, serverTools,
           const exportDir = call.name === "export" ? await mkdtemp(join(sessionDir, "tool-export-")) : null;
           const actualArgs = exportDir ? toolExportArgs(engine, task, exportDir, args) : args;
           for (const key of ["path", "paths", "out"]) if (call.name !== "export") delete actualArgs[key];
+          delete actualArgs.project;
+          const samplerControlStartMs = memorySampler?.controlTimeMs() ?? 0;
           const callStart = performance.now();
           try {
-            safeResult = mcpContent(await safeToolCall(client, call.name, actualArgs, settings.timeoutMs)).value;
+            safeResult = mcpContent(await safeToolCall(client, call.name, actualArgs, settings.timeoutMs, memorySampler)).value;
             if (task.export && exportDir && !safeResult.isError && actualArgs.path.endsWith(`.${task.export.format}`) && existsSync(actualArgs.path)) {
               const file = await realpath(actualArgs.path);
               if (!isWithin(await realpath(exportDir), file) || !isWithin(await realpath(sessionDir), file)) {
@@ -333,7 +345,10 @@ async function runAgent({ engine, task, settings, provider, client, serverTools,
               status = "mcp_timeout";
               toolTimedOut = true;
             }
-          } finally { mcpMs = performance.now() - callStart; }
+          } finally {
+            const samplerControlMs = (memorySampler?.controlTimeMs() ?? samplerControlStartMs) - samplerControlStartMs;
+            mcpMs = Math.max(0, performance.now() - callStart - samplerControlMs);
+          }
         }
         record.calls.push({ id: call.id, name: call.name, arguments: sanitize(args ?? call.arguments), mcpMs, isError: safeResult.isError, result: safeResult });
         messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(safeResult) });
@@ -356,6 +371,151 @@ function captureStderr(stream) {
   return () => bytes;
 }
 
+function unmeasuredProcessMemory(reason, targetPid = null) {
+  return {
+    schema: "paired-cad-process-memory/v1", status: "unmeasured", metric: "peakWorkingSetBytes",
+    peakWorkingSetBytes: null, reason, targetPid, sampler: "psutil", intervalMs: PROCESS_MEMORY_INTERVAL_MS,
+    samplingNote: PROCESS_MEMORY_SAMPLING_NOTE,
+    samplerControlTimeMs: 0,
+    windowCount: 0, sampleCount: 0, attemptedSampleCount: 0, missingSampleCount: 0,
+    incompleteSampleCount: 0, omittedProcessCount: 0, vanishedProcessCount: 0,
+    inaccessibleProcessCount: 0, maxProcessCount: 0, inclusionBasis: PROCESS_MEMORY_INCLUSION,
+    windowBasis: PROCESS_MEMORY_WINDOW, windows: [],
+  };
+}
+
+async function startProcessMemorySampler(settings, targetPid) {
+  if (!Number.isSafeInteger(targetPid) || targetPid <= 0) {
+    const details = unmeasuredProcessMemory("MCP process PID unavailable from stdio transport");
+    return { details, controlTimeMs: () => 0, startWindow: async () => {}, stopWindow: async () => {}, finish: async () => details };
+  }
+  const command = process.env.KREODA_BENCH_PYTHON || (process.platform === "win32" ? "py" : "python3");
+  const pythonLauncher = process.platform === "win32" && basename(command).toLowerCase().replace(/\.exe$/, "") === "py";
+  const args = [
+    ...(pythonLauncher ? ["-3"] : []), settings.processMemorySampler, "--pid", String(targetPid),
+    "--interval-ms", String(PROCESS_MEMORY_INTERVAL_MS),
+  ];
+  let child;
+  try {
+    child = spawn(command, args, { cwd: settings.runRoot, env: settings.samplerEnv, windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  } catch (error) {
+    const details = unmeasuredProcessMemory(`process sampler could not start (${error?.code ?? "SPAWN"})`, targetPid);
+    return { details, controlTimeMs: () => 0, startWindow: async () => {}, stopWindow: async () => {}, finish: async () => details };
+  }
+  const lines = createInterface({ input: child.stdout });
+  const queued = [];
+  const waiting = [];
+  let closed = false;
+  let closeError = null;
+  lines.on("line", (line) => {
+    let value;
+    try { value = JSON.parse(line); } catch { value = { type: "error", reason: "sampler returned invalid JSON" }; }
+    const waiter = waiting.shift();
+    if (waiter) { clearTimeout(waiter.timer); waiter.resolve(value); }
+    else queued.push(value);
+  });
+  const rejectWaiting = (error) => {
+    closed = true;
+    closeError = error;
+    for (const waiter of waiting.splice(0)) { clearTimeout(waiter.timer); waiter.reject(error); }
+  };
+  child.once("error", (error) => rejectWaiting(error));
+  child.once("close", (code) => rejectWaiting(new Error(`sampler exited${code === null ? "" : ` (${code})`}`)));
+  child.stdin.on("error", rejectWaiting);
+  child.stdout.on("error", rejectWaiting);
+  function receive(timeoutMs = 5000) {
+    if (queued.length) return Promise.resolve(queued.shift());
+    if (closed) return Promise.reject(closeError ?? new Error("sampler exited"));
+    return new Promise((resolveReceive, rejectReceive) => {
+      const waiter = { resolve: resolveReceive, reject: rejectReceive };
+      waiter.timer = setTimeout(() => {
+        const index = waiting.indexOf(waiter);
+        if (index >= 0) waiting.splice(index, 1);
+        rejectReceive(new Error("sampler response timed out"));
+      }, timeoutMs);
+      waiting.push(waiter);
+    });
+  }
+  async function send(op) {
+    if (closed) throw closeError ?? new Error("sampler exited");
+    const response = receive();
+    child.stdin.write(`${JSON.stringify({ op })}\n`);
+    return response;
+  }
+  let ready;
+  try { ready = await receive(); }
+  catch (error) {
+    child.stdin.end();
+    const details = unmeasuredProcessMemory(`process sampler unavailable (${error?.message ?? "startup failed"})`, targetPid);
+    return { details, controlTimeMs: () => 0, startWindow: async () => {}, stopWindow: async () => {}, finish: async () => details };
+  }
+  const details = {
+    schema: "paired-cad-process-memory/v1", status: ready.status === "ready" ? "sampling" : "unmeasured",
+    metric: "peakWorkingSetBytes", peakWorkingSetBytes: null, reason: ready.reason ?? null,
+    targetPid, sampler: ready.sampler ?? "psutil", samplerVersion: ready.samplerVersion ?? null,
+    pythonVersion: ready.pythonVersion ?? null, intervalMs: PROCESS_MEMORY_INTERVAL_MS,
+    samplingNote: ready.samplingNote ?? PROCESS_MEMORY_SAMPLING_NOTE,
+    windowCount: 0, sampleCount: 0, attemptedSampleCount: 0, missingSampleCount: 0,
+    incompleteSampleCount: 0, maxProcessCount: 0,
+    inclusionBasis: ready.inclusionBasis ?? PROCESS_MEMORY_INCLUSION,
+    windowBasis: ready.windowBasis ?? PROCESS_MEMORY_WINDOW, windows: [],
+  };
+  if (ready.status !== "ready") {
+    child.stdin.end();
+    return { details, controlTimeMs: () => 0, startWindow: async () => {}, stopWindow: async () => {}, finish: async () => details };
+  }
+  let failure = null;
+  let activeControlMs = 0;
+  let totalControlMs = 0;
+  const windowControlMs = [];
+  const control = async (op) => {
+    try {
+      const response = await send(op);
+      if (response.type === "error") failure = response.reason ?? "sampler command failed";
+      return response;
+    } catch (error) {
+      failure = `sampler control failed (${error?.message ?? "unknown error"})`;
+      return null;
+    }
+  };
+  return {
+    details,
+    controlTimeMs: () => totalControlMs,
+    startWindow: async () => {
+      activeControlMs = 0;
+      const start = performance.now();
+      await control("start");
+      const elapsed = performance.now() - start;
+      activeControlMs += elapsed;
+      totalControlMs += elapsed;
+    },
+    stopWindow: async () => {
+      const start = performance.now();
+      await control("stop");
+      const elapsed = performance.now() - start;
+      activeControlMs += elapsed;
+      totalControlMs += elapsed;
+      windowControlMs.push(activeControlMs);
+    },
+    finish: async () => {
+      const summary = await control("finish");
+      child.stdin.end();
+      if (summary?.type === "summary") {
+        const { type, ...result } = summary;
+        const windows = result.windows.map((window, index) => {
+          const controlTimeMs = windowControlMs[index] ?? 0;
+          return {
+            ...window, samplerControlTimeMs: Math.round(controlTimeMs * 1000) / 1000,
+          };
+        });
+        return { ...result, samplerControlTimeMs: Math.round(totalControlMs * 1000) / 1000, windows, reason: result.reason ?? failure };
+      }
+      const fallback = unmeasuredProcessMemory(failure ?? "process sampler did not return a summary", targetPid);
+      return { ...fallback, samplerVersion: details.samplerVersion, pythonVersion: details.pythonVersion };
+    },
+  };
+}
+
 async function connectMcp(engine, settings) {
   const Client = (await import(pathToFileURL(join(settings.sdkPackage, "dist", "esm", "client", "index.js")).href)).Client;
   const StdioClientTransport = (await import(pathToFileURL(join(settings.sdkPackage, "dist", "esm", "client", "stdio.js")).href)).StdioClientTransport;
@@ -366,7 +526,8 @@ async function connectMcp(engine, settings) {
   const client = new Client({ name: "kreoda-forma-paired-bench", version: "1.0.0" });
   try { await timed(client.connect(transport), 30_000, "MCP server start timed out", () => client.close()); }
   catch (error) { await client.close().catch(() => {}); throw error; }
-  return { client, transport, stderrBytes };
+  const mcpProcess = transport._process;
+  return { client, transport, stderrBytes, mcpPid: Number.isSafeInteger(mcpProcess?.pid) ? mcpProcess.pid : null };
 }
 
 async function listServerTools(client, timeoutMs) {
@@ -542,9 +703,16 @@ async function runCandidate({ engine, task, attempt, settings, provider, binarie
     formaSourceRevisionVerified: settings.formaSourceRevisionVerified,
     providerPolicy: { retries: 0, perRequestTimeoutMs: settings.timeoutMs },
     sdk: sdkInfo, binaries, initialState: { sessionDirectoryEmpty: true, projectFilePresent: false, units: "mm" },
+    processMemory: {
+      metric: "peakWorkingSetBytes", sampler: "scripts/bench-process-memory.py",
+      intervalMs: PROCESS_MEMORY_INTERVAL_MS, samplingNote: PROCESS_MEMORY_SAMPLING_NOTE,
+      inclusionBasis: PROCESS_MEMORY_INCLUSION,
+      windowBasis: PROCESS_MEMORY_WINDOW,
+    },
   };
   let client = null;
   let server = null;
+  let memorySampler = null;
   let serverTools = [];
   let stderrByteCount = 0;
   let agent = { status: "mcp_error", error: null, finalEmitted: false, toolCalls: 0, elapsedMs: 0, usage: { inputTokens: null, outputTokens: null, reasoningTokens: null, totalTokens: null }, turns: [], toolSchema: [], llmToolSchema: [] };
@@ -553,6 +721,8 @@ async function runCandidate({ engine, task, attempt, settings, provider, binarie
   try {
     server = await connectMcp(engine, localSettings);
     client = server.client;
+    memorySampler = await startProcessMemorySampler(settings, server.mcpPid);
+    configuration.processMemory = memorySampler.details;
     const listing = await listServerTools(client, settings.timeoutMs);
     serverTools = (listing.tools ?? []).map(removeOutputFields);
     if (!serverTools.length) throw Object.assign(new Error("MCP server returned no tools"), { code: "MCP_TOOLS" });
@@ -566,18 +736,22 @@ async function runCandidate({ engine, task, attempt, settings, provider, binarie
     if (task.edit) {
       if (!seed) throw new Error("no equivalent initial fixture defined for this edit");
       const [tool, args] = engine === "kreoda" ? ["model", { script: task.source }] : ["eval", { code: seed.forma, strict: true }];
-      const response = mcpContent(await safeToolCall(client, tool, args, settings.timeoutMs)).value;
+      const response = mcpContent(await safeToolCall(client, tool, args, settings.timeoutMs, memorySampler)).value;
       configuration.initialState.seed = { tool, args, response };
       if (response.isError) throw new Error("MCP server rejected the initial edit fixture");
       seeded = await exportAndVerify(client, engine, localSettings, task.id, seed.initialChecks, {}, "initial");
       if (seeded.verification.status !== "pass") throw new Error("independent verification rejected the initial edit fixture");
       if (engine === "kreoda") before = await featureIdentity(client, settings);
     }
-    agent = await runAgent({ engine, task, settings, provider, client, serverTools, sessionDir, common });
+    agent = await runAgent({ engine, task, settings, provider, client, serverTools, sessionDir, common, memorySampler });
   } catch (error) {
     agent.status = error?.code === "MCP_TIMEOUT" ? "mcp_timeout" : "mcp_error";
     agent.error = jsonLogError(error);
   }
+  const processMemory = memorySampler
+    ? await memorySampler.finish()
+    : unmeasuredProcessMemory(agent.error?.message ?? "MCP process was not started");
+  configuration.processMemory = processMemory;
   const calls = agent.turns.flatMap((turn) => turn.calls);
   let editCheck;
   if (task.edit) {
@@ -633,7 +807,7 @@ async function runCandidate({ engine, task, attempt, settings, provider, binarie
   const candidateResult = {
     schema: "paired-cad-result/v1", engine, taskId: task.id, attempt,
     agent: { status: agent.status, error: agent.error, finalEmitted: agent.finalEmitted, toolCalls: agent.toolCalls, elapsedMs: agent.elapsedMs, usage: agent.usage },
-    seeded, harnessExport, independentGeometry: verification, nativeExport, requirements, scores, timing, recovery,
+    seeded, harnessExport, independentGeometry: verification, nativeExport, requirements, scores, timing, recovery, processMemory,
     provenance: { configuration: "config.json", trace: "trace.json" },
     mcpServerStderrBytes: stderrByteCount,
   };
@@ -641,7 +815,7 @@ async function runCandidate({ engine, task, attempt, settings, provider, binarie
     schema: "paired-cad-trace/v1", engine, task: { id: task.id, title: task.title }, attempt,
     common, assertions, model: provider.model, status: agent.status, error: agent.error,
     finalEmitted: agent.finalEmitted, toolCalls: agent.toolCalls, elapsedMs: agent.elapsedMs, usage: agent.usage,
-    turns: agent.turns, toolSchemas: agent.toolSchema, llmToolSchema: agent.llmToolSchema, seeded, harnessExport, independentGeometry: verification, nativeExport, requirements, scores, timing, recovery,
+    turns: agent.turns, toolSchemas: agent.toolSchema, llmToolSchema: agent.llmToolSchema, seeded, harnessExport, independentGeometry: verification, nativeExport, requirements, scores, timing, recovery, processMemory,
   };
   await writeJson(join(candidateDir, "config.json"), configuration);
   await writeJson(join(candidateDir, "trace.json"), trace);
@@ -681,6 +855,7 @@ async function setup(options) {
     node: await fileIdentity(process.execPath), kreodaCli: await fileIdentity(kreodaCli), kreodaCore: await fileIdentity(corePath),
     formaMcp: await fileIdentity(formaMcp), freecadPython: await fileIdentity(freecadPython),
     runner: await fileIdentity(fileURLToPath(import.meta.url)), stepVerifier: await fileIdentity(stepVerifier),
+    processMemorySampler: await fileIdentity(join(HERE, "bench-process-memory.py")),
     editSeeds: await fileIdentity(join(HERE, "bench-edit-seeds.mjs")),
     assemblyVerifier: await fileIdentity(join(HERE, "bench_step_assembly.py")),
     compiledBenchTasks: await fileIdentity(join(ROOT, "packages", "agent", "dist", "bench", "tasks.js")),
@@ -702,7 +877,14 @@ async function setup(options) {
   const runId = `paired-${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}`;
   const runRoot = join(parentReal, runId);
   await mkdir(runRoot, { recursive: false });
-  const settings = { kreodaCli, formaMcp, freecadPython, sdkPackage, stepVerifier, corePath, childEnv: safeChildEnv(corePath), attempts, iterations, maxTokens, timeoutMs, runRoot, formaSourceRevisionVerified: sourceRevisionVerified };
+  const samplerEnv = safeChildEnv(corePath);
+  for (const key of ["APPDATA", "LOCALAPPDATA", "USERPROFILE"]) if (process.env[key]) samplerEnv[key] = process.env[key];
+  const settings = {
+    kreodaCli, formaMcp, freecadPython, sdkPackage, stepVerifier, corePath,
+    childEnv: safeChildEnv(corePath), samplerEnv,
+    processMemorySampler: join(HERE, "bench-process-memory.py"),
+    attempts, iterations, maxTokens, timeoutMs, runRoot, formaSourceRevisionVerified: sourceRevisionVerified,
+  };
   return { provider, settings, binaries: identities, kreodaProvenance, sdkInfo: sdkPackageInfo, runId };
 }
 
@@ -726,6 +908,11 @@ async function main() {
     timeoutMs: settings.timeoutMs, provider: "OpenAI-compatible (environment values withheld)", sdk: sdkInfo, binaries, kreodaCheckout: kreodaProvenance,
     taskCount: selected.length, taskIds: selected.map((task) => task.id),
     scoring: "Separate measurable geometry, agent FINAL completion, and complete task requirements; Pass@k uses 1-based attempt ordinals and reports eligible denominators.",
+    processMemoryMeasurement: {
+      metric: "peakWorkingSetBytes", sampler: "scripts/bench-process-memory.py", intervalMs: PROCESS_MEMORY_INTERVAL_MS,
+      samplingNote: PROCESS_MEMORY_SAMPLING_NOTE,
+      inclusionBasis: PROCESS_MEMORY_INCLUSION, windowBasis: PROCESS_MEMORY_WINDOW,
+    },
   };
   await writeJson(join(settings.runRoot, "config.json"), suiteConfig);
   log("suite_started", { runId, taskCount: selected.length, attempts: settings.attempts, iterations: settings.iterations, model: provider.model });
