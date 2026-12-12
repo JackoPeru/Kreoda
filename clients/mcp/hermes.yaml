@@ -1,0 +1,13 @@
+# Merge the kreoda entry into mcp_servers in the Hermes profile's config.yaml.
+mcp_servers:
+  kreoda:
+    command: node
+    args:
+      - /opt/kreoda/packages/agent/bin/kreoda.mjs
+      - mcp
+      - --project
+      - /srv/kreoda/projects/model.icad
+      - --workdir
+      - /srv/kreoda/projects
+    env:
+      KREODA_CORE: /opt/kreoda/native/kreoda-core/build/kreoda-core

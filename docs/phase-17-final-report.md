@@ -127,15 +127,17 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
 
 ## 4. Residual limits and open gates
 
-1. **Live agent benchmark**: Flash Next ran on one matched pilot. The latest
-   retry received HTTP 429 in both engines before their first tool call. A
-   full-suite autonomous success rate is unmeasured.
+1. **Live agent benchmark**. Flash Next Autonomous completed two matched
+   pilot attempts per engine on December 12. The 50-task launch then received
+   HTTP 429 before any candidate made a CAD call. A full-suite autonomous
+   success rate remains unmeasured.
 2. **Ubuntu Server**: Ubuntu 24.04 CI passed the no-display OCCT and Agent
    tests, kernel holdouts and the relocated x64 package.
    [Workflow and artifact](https://github.com/JackoPeru/Kreoda/actions/runs/48871077937)
-3. **External MCP clients**: the official MCP SDK worked with stdio, the
-   authoritative OCCT core and the live Desktop relay. Application-specific
-   Claude Code/Desktop, Codex and Hermes verification remains open.
+3. **External MCP clients**: Codex ran direct MCP calls. Claude Code and
+   Hermes Agent ran local scripted tool-selection sessions. All three
+   created and inspected a real OCCT solid. These sessions verified the
+   client integrations and did not invoke the production Hermes gateway.
 4. **Live Desktop/Quest co-editing**: the authenticated Desktop relay passed
    staged isolation, atomic commit, peer publication and grouped Undo. The
    peer was software; physical Quest execution remains open.
@@ -161,6 +163,6 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
 
 **GO** for the implemented headless AI layer and kernel reliability.
 
-**NO-GO** for full mission acceptance. The matched autonomous suite,
-application-specific MCP checks and physical Quest verification remain open.
+**NO-GO** for full mission acceptance. The matched autonomous suite and
+physical Quest verification remain open.
 [Acceptance gates](phase-17-acceptance-gates.md)

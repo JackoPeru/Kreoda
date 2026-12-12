@@ -140,7 +140,10 @@ passed the scripted STL, 3MF and GLB round trips. Kreoda passed the analytic
 STEP case. Forma's tested STEP contained only planar faces and failed that
 case's cylindrical-surface requirement.
 
-Overall mission status remains **NO-GO**. Full-suite matched comparisons,
-Codex/Claude/Hermes application acceptance, and physical Quest acceptance
-remain open.
+On December 12 the live Flash Next Autonomous pilot passed geometry and
+emitted FINAL for both engines across two attempts in alternating order. The
+50-task launch received HTTP 429 before its first CAD call and was stopped.
+
+Overall mission status remains **NO-GO**. Full-suite matched comparisons and
+physical Quest acceptance remain open.
 [Acceptance gates](phase-17-acceptance-gates.md)

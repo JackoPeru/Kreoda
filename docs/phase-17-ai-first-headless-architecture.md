@@ -123,7 +123,9 @@ is printed on the sheet.
   `--relay` and trusted-device credentials. Existing feature IDs can be bound
   in KML via `feature("persistent-id")`. Desktop retains ownership of its ICAD
   and save operations during live edits.
-- The live Flash Next pilot covered one matched task. Later paired requests
-  received HTTP 429 before any tool call. Full model success rates,
-  application-specific client acceptance and physical Quest remain open.
+- Codex, Claude Code and Hermes Agent each created and inspected a real
+  model through their local MCP client. The live Flash Next Autonomous pilot
+  passed geometry on both engines. The full suite hit HTTP 429 before any
+  CAD calls. Full model success rates and physical Quest acceptance remain
+  open.
   [Acceptance gates](phase-17-acceptance-gates.md)
