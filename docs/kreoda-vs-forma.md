@@ -159,6 +159,12 @@ consuming 4,154 and 4,197 tokens. Forma used one call per attempt, consuming
 3,363 and 3,377 tokens. The 50-task launch received HTTP 429 before its first
 agent CAD call and was stopped. [December 12 pilot](benchmarks/paired-pilot-2026-12-12.json)
 
+In the resumed 50-task run, the checkpoint at 16:22 UTC contained 49 of 300
+candidates. FreeCAD confirmed geometry for 15 of 25 finished Kreoda candidates
+and 9 of 24 Forma candidates. The `FINAL` counts were 2 and 10 respectively.
+These are separate partial counts, primarily from the first eight primitive
+tasks. The provider paused the run before the first Forma enclosure candidate.
+
 A separate December 12 schema measurement used MCP SDK 1.32.2 and
 `tiktoken` 0.12.0. Kreoda's serialized tool array used 432 tokens and Forma's
 used 1,005, a 57.0% reduction in schema tokens. The live pilot counts above
