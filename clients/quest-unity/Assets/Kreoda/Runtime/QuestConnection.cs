@@ -836,9 +836,9 @@ namespace Kreoda.QuestRuntime
                 _wantedQuality.Remove(key);
                 if (_views.TryGetValue(key, out var view))
                 {
-                    Destroy(view.gameObject);
                     _views.Remove(key);
                     TriangleCount = Interlocked.Add(ref _aggregateTriangleCount, -view.TriangleCount);
+                    if (Application.isPlaying) Destroy(view.gameObject);else DestroyImmediate(view.gameObject);
                 }
             }
             foreach (var ticket in plan.Requests)

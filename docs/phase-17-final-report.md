@@ -174,8 +174,11 @@ signature. The 44,407,669-byte APK had SHA-256
    created and inspected a real OCCT solid. These sessions verified the
    client integrations and did not invoke the production Hermes gateway.
 4. **Live Desktop/Quest co-editing**: the authenticated Desktop relay passed
-   staged isolation, atomic commit, peer publication and grouped Undo. The
-   peer was software; physical Quest execution remains open.
+   staged isolation, atomic commit, peer publication and grouped Undo with
+   the real Quest client running in Unity Editor. Unity observed native
+   mesh uploads at revisions 1–3 and a return to one mesh after Undo at
+   revision 4. Both integration-test runners exited zero. Physical Quest
+   execution remains open.
 5. **Helical threads**: native `thread(...)` performs a swept helical B-Rep
    with ISO metric basic-profile geometry, ISO-derived flats and depths; a native section test verifies the crest advances one turn
    per pitch. `threaded_rod`/`threaded_hole` remain faster square-thread helpers.
