@@ -2603,27 +2603,27 @@ That is the architecture to preserve.
 
 # PHASE 17 — AI-first Headless CAD acceptance (2026-12-05)
 
-Status: Windows implementation evidence exists. Overall mission remains NO-GO
-until gates A–I pass with reproducible evidence.
+Status updated 2026-12-12. Windows and Ubuntu headless checks passed, and the
+authenticated Desktop relay passed software co-editing. The overall mission
+remains NO-GO until the remaining comparative and physical gates pass.
 
 Phase 17 extends the existing authoritative CAD core. It adds a headless client
 and validation gates while retaining Desktop and Quest as specialized clients.
-All live clients use one document, feature graph, history and authoritative
-B-Rep. A standalone MCP document is not evidence of live Desktop/Quest
-co-editing.
+The authenticated relay shares one document, feature graph, history and
+authoritative B-Rep. Standalone MCP opens a headless document directly.
 
 ## Gate plan A–I
 
 | Gate | Work and acceptance evidence | Current status |
 |---|---|---|
-| A. Transaction ownership | Reproduce and resolve implicit model calls inside explicit transactions. Verify owner, revision, commit, rollback and error semantics across MCP calls. | OPEN. Audit reproduced TRANSACTION_BUSY for explicit begin followed by implicit model. |
-| B. Persistence and export integrity | Define durable pairing and recovery for .icad plus sidecar. Verify crash/reopen at every write boundary. Report model commit and post-commit export result separately. | OPEN. Pair has no shared filesystem atomic commit. Standalone export errors can arrive after commit. |
-| C. Ubuntu headless CI | Run a clean Ubuntu job with real OCCT, CLI, MCP and package tests. Retain hosted logs and artifact hashes. | OPEN. Hosted Ubuntu reached vcpkg. Missing autotools blocked the first run and the workflow now installs them. |
-| D. Comparison oracle | Adapt the candidate benchmark to supported command semantics, exact dimensions, output formats and tolerances. Keep source implementations independent. | PARTIAL. Forma built from the pinned source. Independent FreeCAD oracle confirmed the cylinder and P01 STEP fixtures. |
-| E. Authenticated relay adapter | Route a headless agent through the existing authenticated session bridge. Verify one authoritative document, transaction owner and conflict policy for Desktop, Quest and agent. | OPEN. Current standalone MCP tests do not establish a shared session. |
-| F. Matched agent benchmark | Freeze model/version, prompt, context, sampling, tool descriptions, retry rules and time/token budgets. Run identical tasks and publish raw outputs. | PARTIAL. Paired P01 pilot used Flash Next, identical prompt and budget, and independent STEP checks. Full matched suite pending. |
-| G. Geometry acceptance | Independently measure validity, volume, extents and interchange on common fixtures. Report exact B-Rep checks separately from mesh and tessellation checks. | PARTIAL. Windows kernel suite, FreeCAD STEP/STL checks and two paired geometry fixtures verified. |
-| H. Agent behavior acceptance | Score task completion, correction count, tool calls, tokens, latency and failure class from Gate F. Keep scripted unit coverage separate. | PARTIAL. Pilot geometry passed for both engines. One completed autonomously within the budget. Suite metrics remain open. |
+| A. Transaction ownership | Verify owner, revision, commit, rollback and error semantics across MCP calls. | PASS. Staged operations had one owner, one committed update and grouped Undo. A failed assertion rolled back the group. |
+| B. Persistence and export integrity | Persist editable KML state atomically with OCAF. Verify recovery and distinguish model commit from post-commit export results. | PARTIAL. Embedded ICAD state, legacy reopen, checkpoint recovery and byte-for-byte failed-save preservation passed. Exhaustive crash testing remains open. |
+| C. Ubuntu headless CI | Run a clean Ubuntu job with real OCCT, CLI, MCP and package tests. Retain hosted logs and artifact hashes. | PASS. Ubuntu 24.04 CI validated the relocated x64 package without either display variable. |
+| D. Comparison oracle | Independently measure dimensions, geometry, edits and export formats with common tolerances. | PARTIAL. FreeCAD measures volume, IoU, bore patterns, sampled walls, assembly gap, edited geometry and format round trips on supported fixtures. Full-suite feature coverage remains open. |
+| E. Authenticated relay adapter | Route a headless agent through the existing authenticated session bridge. Verify one authoritative document, transaction owner and conflict policy for Desktop, Quest and agent. | PARTIAL. Real Desktop, MCP and a software peer shared the session with staged isolation and grouped Undo. Physical Quest verification is in Gate I. |
+| F. Matched agent benchmark | Freeze model, prompts, sampling, tool descriptions, retry rules and time and token budgets. Run identical tasks and retain raw outputs. | PARTIAL. Flash Next Autonomous passed two matched P01 attempts per engine. The 50-task launch hit HTTP 429 before any agent CAD call. |
+| G. Geometry acceptance | Independently measure validity, volume, extents and interchange on common fixtures. Report exact B-Rep checks separately from mesh and tessellation checks. | PARTIAL. Native kernel and holdouts passed. Paired scripted edits and STL, 3MF and GLB round trips passed dimension checks. Kreoda STEP preserved analytic cylinders in the tested case. |
+| H. Agent behavior acceptance | Score task completion, correction count, tool calls, tokens, latency and failure class from Gate F. Keep scripted unit coverage separate. | PARTIAL. Both engines emitted FINAL in both live P01 trials. Full-suite sample and printing scores remain open. |
 | I. Physical client compatibility | Exercise the authenticated shared-session workflow with Desktop and a physical Quest. Record live updates, undo/redo, reconnect, interaction and device results. | OPEN. No physical headset run was part of this audit. |
 
 ## Execution order
@@ -2638,9 +2638,8 @@ co-editing.
 5. Complete I in a device lab. Keep physical compatibility separate from
    kernel and agent scores.
 
-Hosted CI, a matched provider suite and a device lab supply the remaining
-evidence. The single paired pilot demonstrates the measurement protocol.
-[Paired pilot evidence](docs/benchmarks/paired-pilot-2026-12-05.json)
+The live paired suite and physical Quest run supply the remaining
+end-to-end evidence. [Paired pilot evidence](docs/benchmarks/paired-pilot-2026-12-12.json)
 
 ## Evidence and release boundary
 
