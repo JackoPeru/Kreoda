@@ -193,6 +193,13 @@ artifacts met the task's ±0.01 mm bore tolerance under this section method.
 All five cleared the same 11.8 mm through probe. The archived run retains
 its original geometry scoring.
 
+The FreeCAD verifier now runs this bore check for M16 and for the 8 mm bore
+in M20. The three archived Forma M20 STEP solids each measured an equivalent
+bore diameter of 15.949 mm across the three sections and failed the check.
+The three Kreoda M20 attempts produced no STEP artifact. Gear module and tooth
+count still require independent measurement. The follow-up measurement report
+SHA-256 is `943172B6603C6D57DE21EBBDDA2913089FF7D854E446D2A16C363CF7B5B0EE39`.
+
 A separate December 12 schema measurement used MCP SDK 1.32.2 and
 `tiktoken` 0.12.0. Kreoda's serialized tool array used 432 tokens and Forma's
 used 1,005, a 57.0% reduction in schema tokens. The live pilot counts above

@@ -22,6 +22,8 @@ PLATES = {
     "P47-grid": (80, 80, 5, [(x, y, 6) for x in (-20, 0, 20) for y in (-20, 0, 20)]),
     "P48-fancover": (120, 120, 5, [(0, 0, 100)] + [(x, y, 4) for x in (-55, 55) for y in (-55, 55)]),
 }
+# Centered through-bores share section checks without plate-overlap fixtures.
+CENTERED_BORE_FIXTURES = {"M16-bushing": 12, "M20-gear": 8}
 
 
 def compare_reference(part, vector, shape, task_id):
@@ -352,6 +354,8 @@ def verify(path, task_id, checks, assertions):
                 bores = [(0, 0, diameters[0])]
         if task_id == "I40-drift":
             bores = [(-35, 0, 4), (35, 0, 4)]
+        if task_id in CENTERED_BORE_FIXTURES:
+            bores = [(0, 0, CENTERED_BORE_FIXTURES[task_id])]
         datum = next((check["datumMm"] for check in checks if check.get("kind") == "holeCount" and "datumMm" in check), None)
         if bores:
             try:
