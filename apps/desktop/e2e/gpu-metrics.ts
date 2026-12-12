@@ -13,20 +13,74 @@ interface GpuSample {
   budgetBytes: number | null;
 }
 
+const GPU_MEMORY_BUDGET_MS = 5_000;
+const MAX_STALE_GPU_PID_RETRIES = 2;
+
+type GpuProcess = { pid: number; samples: GpuSample[] };
+
+function remainingGpuMemoryBudget(deadline: number) {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0) throw new Error("GPU memory sampling exceeded 5 seconds");
+  return Math.ceil(remaining);
+}
+
+function withinGpuMemoryBudget<T>(promise: Promise<T>, deadline: number): Promise<T> {
+  const timeoutMs = remainingGpuMemoryBudget(deadline);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("GPU memory sampling exceeded 5 seconds")), timeoutMs);
+    promise.then(value => { clearTimeout(timer); resolve(value); }, error => { clearTimeout(timer); reject(error); });
+  });
+}
+
+function isStaleGpuPidFailure(error: unknown) {
+  if (!error || typeof error !== "object") return false;
+  const failure = error as { status?: unknown; stderr?: unknown };
+  const stderr = typeof failure.stderr === "string" ? failure.stderr
+    : Buffer.isBuffer(failure.stderr) ? failure.stderr.toString("utf8") : "";
+  return failure.status === 2 && stderr.trim() === "OpenProcess failed: 87";
+}
+
+function gpuMemoryResult(processes: Map<number, GpuProcess>, reason?: string) {
+  const rows = [...processes.values()];
+  const available = rows.some(row => row.samples.some(sample => sample.status >= 0));
+  return { available, processes: rows, ...(!available && reason ? { reason } : {}) };
+}
+
 export async function gpuMemory(app: ElectronApplication) {
-  const pids = await app.evaluate(({ app }) =>
+  const deadline = Date.now() + GPU_MEMORY_BUDGET_MS;
+  const currentGpuPids = () => withinGpuMemoryBudget(app.evaluate(({ app }) =>
     app.getAppMetrics().filter(row => row.type === "GPU").map(row => row.pid),
-  );
+  ), deadline);
   const executable = path.resolve(import.meta.dirname,
     "../../../native/diagnostics/gpu-memory/build/Release/kreoda-gpu-memory.exe");
-  const processes = pids.map(pid => {
-    const row = JSON.parse(execFileSync(executable, [String(pid)], {
-      encoding: "utf8", windowsHide: true,
-    })) as { pid: number; samples: GpuSample[] };
-    if (row.pid !== pid) throw new Error("GPU probe PID mismatch");
-    return row;
-  });
-  return { available: processes.some(row => row.samples.some(sample => sample.status >= 0)), processes };
+  const processes = new Map<number, GpuProcess>();
+  let pids = [...new Set(await currentGpuPids())];
+  let staleRetries = 0;
+
+  for (;;) {
+    let sawStalePid = false;
+    for (const pid of pids) {
+      if (processes.has(pid)) continue;
+      try {
+        const row = JSON.parse(execFileSync(executable, [String(pid)], {
+          encoding: "utf8", windowsHide: true, timeout: remainingGpuMemoryBudget(deadline),
+        })) as GpuProcess;
+        if (row.pid !== pid) throw new Error("GPU probe PID mismatch");
+        processes.set(pid, row);
+      } catch (error) {
+        if (!isStaleGpuPidFailure(error)) throw error;
+        sawStalePid = true;
+      }
+    }
+
+    if (!sawStalePid) return gpuMemoryResult(processes);
+    if (staleRetries >= MAX_STALE_GPU_PID_RETRIES) {
+      return gpuMemoryResult(processes, "GPU process changed during memory sampling");
+    }
+    ++staleRetries;
+    pids = [...new Set(await currentGpuPids())];
+    if (pids.length === 0) return gpuMemoryResult(processes, "GPU process exited during memory sampling");
+  }
 }
 
 /** Queue completion after prior viewport GL commands; excludes compositor/presentation. */
