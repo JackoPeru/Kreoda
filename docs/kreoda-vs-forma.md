@@ -148,7 +148,9 @@ STEP case. Forma's tested STEP contained only planar faces and failed that
 case's cylindrical-surface requirement.
 The F41/F42 fixtures on both engines produced G-code with Bambu Studio.
 The paired run records print-time and filament annotations, support-on/off
-observations and a separate F42 agent claim. Physical printing is open.
+observations and a separate F42 agent claim. A supplemental FreeCAD check
+measured 3 mm at all 21 sampled sections in each scripted F41 open shell.
+Physical printing remains open. [F41 measurement](benchmarks/f41-scripted-open-shell-2026-12-12.json)
 
 On December 12 the live Flash Next Autonomous pilot passed geometry and
 emitted FINAL for both engines across two attempts in alternating order.

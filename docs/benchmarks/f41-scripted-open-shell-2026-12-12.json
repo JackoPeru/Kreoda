@@ -1,0 +1,24 @@
+{
+  "date": "2026-12-12",
+  "taskId": "F41-printbracket",
+  "scope": "Supplemental check of the two archived scripted rectangular open shells",
+  "scriptedRunId": "paired-2026-12-12T15-15-31-567Z-25344",
+  "freecadVersion": "1.1.1",
+  "verifierGitBlob": "626ea3030c520c9cbaaf39a1c5895de773557905",
+  "method": "Enable F41-printbracket in RECTANGULAR_SHELLS for this supplemental check, then verify the STEP extents and line intersections at 18 wall sections and three floor sections per engine. The run's stored scores retain their original verifier.",
+  "expectedExtentsMm": [60, 40, 30],
+  "thicknessTargetMm": 3,
+  "thicknessToleranceMm": 0.3,
+  "kreoda": {
+    "stepSha256": "d45f88d192d5fad1c1d7e0a604029d7dcd2ce587f258c73f0a8ba496aa44110d",
+    "sectionsPassed": 21,
+    "minimumSampledThicknessMm": 3,
+    "maximumSampledThicknessMm": 3
+  },
+  "forma": {
+    "stepSha256": "fb8babe184aee0e8a2adec8ffc62a110f327cb4ec0e8cd661efc71ec5dad8678",
+    "sectionsPassed": 21,
+    "minimumSampledThicknessMm": 3,
+    "maximumSampledThicknessMm": 3
+  }
+}

@@ -138,8 +138,10 @@ A claim is listed as PASS only with a command/run in this session.
   Windows the run lock also released after the owning process terminated.
 - In the integrated F41/F42 fixture, both real CAD engines produced valid
   solids and Bambu Studio generated eight G-code files with X1 Carbon/PLA
-  settings. The F42 support claims matched the slicer observations. F41
-  wall thickness stays unmeasured by the comparative oracle.
+  settings. The F42 support claims matched the slicer observations. An
+  independent FreeCAD follow-up measured 3 mm across 21 sections per engine
+  on the archived scripted F41 open-shell examples. The runner's F41 thickness
+  scoring remains open. [Supplemental measurement](benchmarks/f41-scripted-open-shell-2026-12-12.json)
 - Ubuntu CI passed at `4f14a99`, including the benchmark checkpoint and lock
   regression, the native and Agent test suites, and the relocated headless
   package. [Ubuntu workflow](https://github.com/JackoPeru/Kreoda/actions/runs/48990542106)

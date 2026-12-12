@@ -118,7 +118,7 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
 - A separate official MCP SDK session sent a single `model` call with the
   enclosure KML and `analyze: true`. It committed the B-Rep after all seven
   assertions passed, returned dimensions and measured wall thickness of 2.5 mm,
-  generated four shaded views plus wireframe and transparent PNGs, and wrote a
+  generated four shaded views plus wireframe and X-ray PNGs, and wrote a
   verified STEP. FreeCAD independently reopened the STEP as one valid
   110 × 70 × 35 mm solid.
 
@@ -188,8 +188,10 @@ signature. The 44,407,669-byte APK had SHA-256
    independent geometry results. A scripted HTTP 429 test resumed against both
    real engines and verified both solids. Bambu Studio sliced both engines'
    F41 and F42 results with support disabled and enabled, yielding eight G-code
-   files. The F42 claims matched the slicer observations. The comparative F41
-   wall thickness check and the complete matched autonomous run remain open.
+   files. The F42 claims matched the slicer observations. A supplemental
+   FreeCAD check measured 3 mm in all sampled wall and floor sections of the
+   two scripted F41 shells. The full matched autonomous run and automated
+   F41 scoring remain open.
    [Comparative report](kreoda-vs-forma.md)
 8. **Hardware**: hidden Windows Desktop E2E passed. The headset was unavailable
    to ADB during the follow-up.
