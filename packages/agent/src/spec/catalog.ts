@@ -85,7 +85,47 @@ threaded_rod(diameter,pitch,length,...) and threaded_hole(diameter,pitch,depth,b
 - Overhang/bridge/stability checks are heuristics; the slicer remains authoritative.
 - Standalone MCP owns one headless document; live Desktop/Quest co-editing uses the existing authenticated session bridge, not this process.
 - Linux build must be produced from source with OCCT; Windows binaries are not portable.`,
+  primitives: [
+    "KML PRIMITIVES",
+    "box(w,d,h) is X×Y×Z; cylinder(r,h) uses radius then height along +Z; sphere(r) uses radius.",
+    "```kml",
+    "box_part = box(20, 10, 4)",
+    "cylinder_part = cylinder(5, 12)",
+    "sphere_part = sphere(6)",
+    "assert valid(box_part)",
+    "assert valid(cylinder_part)",
+    "assert valid(sphere_part)",
+    "```",
+  ].join("\n"),
+  boolean: [
+    "BOOLEAN PIPELINES",
+    "Use subtract(tool) or union(tool) in a shape pipeline.",
+    "```kml",
+    "base = box(20, 20, 10)",
+    "bore = cylinder(4, 12) |> translate(10, 10, -1)",
+    "cut = base |> subtract(bore)",
+    "left = box(10, 10, 5)",
+    "right = box(4, 4, 6) |> translate(8, 3, 0)",
+    "joined = left |> union(right)",
+    "assert valid(cut)",
+    "assert valid(joined)",
+    "```",
+  ].join("\n"),
+  loops: [
+    "KML LOOPS",
+    "The loop visits both endpoints.",
+    "```kml",
+    "for i in 0..2 {",
+    "  print(i)",
+    "}",
+    "```",
+  ].join("\n"),
 };
+
+const TOPIC_ALIASES = new Map([
+  ["cylinder", "primitives"],
+  ["gear", "components"],
+]);
 
 export const MCP_TOOLS = [
   {
@@ -183,5 +223,8 @@ export function specText(topic?: string): string {
       `topic byte sizes: ${Object.entries(TOPICS).map(([k, v]) => `${k}=${Buffer.byteLength(v)}B`).join(", ")}`,
     ].join("\n");
   }
-  return TOPICS[topic] ?? `unknown topic ${topic}; available: ${Object.keys(TOPICS).join(", ")}`;
+  if (Object.prototype.hasOwnProperty.call(TOPICS, topic)) return TOPICS[topic]!;
+  const alias = TOPIC_ALIASES.get(topic);
+  if (alias !== undefined) return TOPICS[alias]!;
+  return `unknown topic ${topic}; available: ${Object.keys(TOPICS).join(", ")}`;
 }
