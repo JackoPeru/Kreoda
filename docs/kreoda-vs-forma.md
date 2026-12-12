@@ -165,6 +165,14 @@ and 9 of 24 Forma candidates. The `FINAL` counts were 2 and 10 respectively.
 These are separate partial counts, primarily from the first eight primitive
 tasks. The provider paused the run before the first Forma enclosure candidate.
 
+A supplemental FreeCAD pass measured the M16 bushing bores in the five STEP
+artifacts emitted after resuming. Three cross sections per artifact gave
+equivalent diameters of 12.000 mm for both Kreoda exports and 11.996 mm,
+11.961 mm and 11.961 mm for Forma. The first Forma artifact and both Kreoda
+artifacts met the task's ±0.01 mm bore tolerance under this section method.
+All five cleared the same 11.8 mm through probe. The archived run retains
+its original geometry scoring.
+
 A separate December 12 schema measurement used MCP SDK 1.32.2 and
 `tiktoken` 0.12.0. Kreoda's serialized tool array used 432 tokens and Forma's
 used 1,005, a 57.0% reduction in schema tokens. The live pilot counts above
