@@ -54,6 +54,31 @@ test("meshStats computes a closed cube volume and manifold topology", () => {
   assert.ok(findings.some((f) => f.code === "PRINT_MASS_ESTIMATE"));
 });
 
+test("meshStats joins split seams by edge and keeps point-touching shells separate", () => {
+  const cube = cubeMesh();
+  for (const [offsets, expected] of [
+    [[[0, 0, 0]], 1],
+    [[[0, 0, 0], [20, 0, 0]], 2],
+    [[[0, 0, 0], [10, 10, 10]], 2],
+  ] as const) {
+    const positions = offsets.flatMap(([dx, dy, dz]) => [...cube.indices].flatMap((i) => [
+      cube.positions[i * 3]! + dx,
+      cube.positions[i * 3 + 1]! + dy,
+      cube.positions[i * 3 + 2]! + dz,
+    ]));
+    const stats = meshStats({
+      ...cube,
+      positions: new Float32Array(positions),
+      normals: new Float32Array(0),
+      indices: Uint32Array.from({ length: positions.length / 3 }, (_, i) => i),
+    });
+    assert.equal(stats.components, expected);
+    assert.equal(stats.boundaryEdges, 0);
+    assert.equal(stats.nonManifoldEdges, 0);
+    assert.equal(stats.degenerateTriangles, 0);
+  }
+});
+
 test("requirements are extracted with numbers and print intent", () => {
   const reqs = extractRequirements("Make a 100x50x20 bracket with an 8 mm hole, 2 mm walls, printable in PLA");
   assert.ok(reqs.some((r) => r.kind === "dimensions" && JSON.stringify(r.values) === "[100,50,20]"));

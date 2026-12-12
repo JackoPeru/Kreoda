@@ -213,7 +213,7 @@ export async function validateModel(session: CoreSession, opts: ValidateOptions 
             severity: "warning",
             scope: "geometry",
             basis: "heuristic",
-            message: `derived mesh has ${s.components} closed components; verify they are intentionally connected`,
+            message: `derived mesh has ${s.components} edge-connected components`,
             bodyId: b.id,
             measured: s.components,
           });

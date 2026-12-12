@@ -44,9 +44,18 @@ export function meshStats(mesh: MeshData): MeshStats {
   let degenerate = 0;
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
-  const edges = new Map<string, number>();
+  const edges = new Map<string, { count: number; triangle: number }>();
   const positionMultiplicity = new Map<string, number>();
-  const adjacency = new Map<number, number[]>();
+  const usedVertices = new Set<number>();
+  const parents = new Int32Array(tris).fill(-1);
+  let components = 0;
+  const root = (triangle: number) => {
+    while (parents[triangle] !== triangle) {
+      parents[triangle] = parents[parents[triangle]!]!;
+      triangle = parents[triangle]!;
+    }
+    return triangle;
+  };
   let boundary = 0;
   let nonManifold = 0;
   for (let t = 0; t < tris; t++) {
@@ -68,6 +77,7 @@ export function meshStats(mesh: MeshData): MeshStats {
     const ny = uz * vx - ux * vz;
     const nz = ux * vy - uy * vx;
     const triArea = Math.hypot(nx, ny, nz) / 2;
+    const hasArea = triArea >= 1e-10;
     area += triArea;
     if (triArea < 1e-10) degenerate++;
     // Tessellated faces can carry per-face winding; orient the tetrahedral
@@ -86,11 +96,28 @@ export function meshStats(mesh: MeshData): MeshStats {
       const b = `${quant(pos[j * 3]!)},${quant(pos[j * 3 + 1]!)},${quant(pos[j * 3 + 2]!)}`;
       if (a === b) continue; // pole seam duplicate: zero-length, not an open edge
       const key = a < b ? `${a}|${b}` : `${b}|${a}`;
-      edges.set(key, (edges.get(key) ?? 0) + 1);
-      if (!adjacency.has(i)) adjacency.set(i, []);
-      adjacency.get(i)!.push(j);
-      if (!adjacency.has(j)) adjacency.set(j, []);
-      adjacency.get(j)!.push(i);
+      let edge = edges.get(key);
+      if (!edge) {
+        edge = { count: 0, triangle: -1 };
+        edges.set(key, edge);
+      }
+      edge.count++;
+      usedVertices.add(i);
+      usedVertices.add(j);
+      if (!hasArea) continue;
+      // The same geometric edge can belong to distinct face-local indices.
+      // Vertex-only contacts must not join separate surface components.
+      if (parents[t] === -1) {
+        parents[t] = t;
+        components++;
+      }
+      if (edge.triangle === -1) edge.triangle = t;
+      const current = root(t);
+      const neighbour = root(edge.triangle);
+      if (current !== neighbour) {
+        parents[current] = neighbour;
+        components--;
+      }
     }
   }
   // Count how many indexed vertices share a position. Sphere poles are split
@@ -100,7 +127,7 @@ export function meshStats(mesh: MeshData): MeshStats {
     const k = `${quant(pos[i * 3]!)},${quant(pos[i * 3 + 1]!)},${quant(pos[i * 3 + 2]!)}`;
     positionMultiplicity.set(k, (positionMultiplicity.get(k) ?? 0) + 1);
   }
-  for (const [key, count] of edges) {
+  for (const [key, { count }] of edges) {
     if (count === 1) boundary++;
     else if (count > 2) {
       const [a, b] = key.split("|");
@@ -108,25 +135,7 @@ export function meshStats(mesh: MeshData): MeshStats {
       if (!seam) nonManifold++;
     }
   }
-  // Connected components by vertex adjacency.
-  const seen = new Set<number>();
-  let components = 0;
-  for (const start of adjacency.keys()) {
-    if (seen.has(start)) continue;
-    components++;
-    const stack = [start];
-    seen.add(start);
-    while (stack.length) {
-      const v = stack.pop()!;
-      for (const n of adjacency.get(v) ?? []) {
-        if (!seen.has(n)) {
-          seen.add(n);
-          stack.push(n);
-        }
-      }
-    }
-  }
-  const euler = (seen.size || mesh.positions.length / 3) - edges.size + tris;
+  const euler = (usedVertices.size || mesh.positions.length / 3) - edges.size + tris;
   return {
     triangles: tris,
     vertices: mesh.positions.length / 3,
@@ -328,7 +337,7 @@ export function checkMeshForPrint(body: RenderBody, opts: PrintCheckOptions): Me
       severity: "warning",
       scope: "print",
       basis: "heuristic",
-      message: `body mesh has ${stats.components} closed components; possible internal cavity or disconnected shell`,
+      message: `body mesh has ${stats.components} edge-connected components; inspect the shells and cavities`,
       bodyId: body.id,
       measured: stats.components,
       suggestions: ["inspect cavities and remove trapped volumes", "verify the part is a single printable solid"],
