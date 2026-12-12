@@ -34,7 +34,7 @@ and measurements reproduced in this Windows audit.
 | Other interchange | ICAD, STEP, STL, 3MF, OBJ and glTF/GLB paths exist. | GLB, OBJ and STL import. GLB, STEP, 3MF, STL, OBJ, SVG and PNG export are exposed. |
 | Language and CLI | Original KML 1 with lexer, parser, validation and typed lowering. Headless kreoda CLI. | forma-lang provides Forma-Pipe and Forma-DSL. The Rust CLI supports eval, inspect, render and draw. |
 | MCP | Five official tools: model, inspect, transaction, export and spec. | Four core tools: eval, inspect, tx and export. Advanced language topics load through inspect on demand. |
-| Schema token evidence | 417 o200k_base tokens measured from SDK 1.32.2 listTools JSON.stringify output. The older 976 kreoda-proxy-v1 count is a separate proxy metric. | 1,005 o200k_base tokens measured with the same SDK and serialization as Kreoda. The Forma gate uses its own measurement procedure. |
+| Schema token evidence | 432 `o200k_base` tokens and 1,713 UTF-8 bytes for the serialized five-tool array at `4a53d1e`. | 1,005 tokens and 3,104 bytes for the four-tool array, using the same SDK, serialization and tokenizer. |
 | 3D printing | Kreoda print checks and export paths are part of the headless package. | forma-print is an implemented opt-in addon. It has nine mesh DFM checks, orientation scoring, per-face heatmaps, profiles, 3MF export, CLI, optional stdio MCP tools and dedicated tests. Its DFM and orientation results are mesh-based diagnostics, not physical print guarantees. |
 | Rendering | CPU PNG/SVG paths are available in the headless layer. | CPU PNG/SVG rendering is present in the Forma sources. |
 | Desktop/Quest collaboration | The authenticated Desktop relay passed real shared-document MCP co-edit, staged isolation, and grouped Undo. Physical Quest acceptance is open. | The audited Forma MCP is a standalone mesh scene. No Kreoda-compatible shared session adapter was verified. |
@@ -156,6 +156,12 @@ Kreoda used one modelling call and two inspection calls per attempt,
 consuming 4,154 and 4,197 tokens. Forma used one call per attempt, consuming
 3,363 and 3,377 tokens. The 50-task launch received HTTP 429 before its first
 agent CAD call and was stopped. [December 12 pilot](benchmarks/paired-pilot-2026-12-12.json)
+
+A separate December 12 schema measurement used MCP SDK 1.32.2 and
+`tiktoken` 0.12.0. Kreoda's serialized tool array used 432 tokens and Forma's
+used 1,005, a 57.0% reduction in schema tokens. The live pilot counts above
+include each agent's actual modelling and inspection exchanges.
+[Matched schema measurement](benchmarks/paired-schema-2026-12-12.json)
 
 Overall mission status remains **NO-GO**. Full-suite matched comparisons and
 physical Quest acceptance remain open.

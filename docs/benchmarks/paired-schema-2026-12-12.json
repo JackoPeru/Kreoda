@@ -1,0 +1,23 @@
+{
+  "date": "2026-12-12",
+  "scope": "MCP listTools.tools arrays serialized with JSON.stringify, encoded as UTF-8",
+  "sdkVersion": "1.32.2",
+  "tokenizerVersion": "0.12.0",
+  "encoding": "o200k_base",
+  "kreoda": {
+    "commit": "4a53d1e4a2216053e89e6fe5dd21883ce50166b4",
+    "serverModuleSha256": "2967984ffa522695547fff97e211de8d818aee1b10defc1d0d7cda8c732312f7",
+    "tools": ["model", "inspect", "transaction", "export", "spec"],
+    "bytes": 1713,
+    "tokens": 432,
+    "serializedToolsSha256": "2824c75b2d7c9b117156176671944a0a5ab4923ba6eb7dcbfd7cb2957f6ab72e"
+  },
+  "forma": {
+    "commit": "5cecae80d791c63d0e9524996b51a3183d6f472c",
+    "serverExecutableSha256": "a82444375561ff5cfb46bb48a22c09756ff83dc04fb494f41fe3dd6b5e65ba2f",
+    "tools": ["eval", "inspect", "tx", "export"],
+    "bytes": 3104,
+    "tokens": 1005,
+    "serializedToolsSha256": "46546fc8ec476e0f59e86d9c35d5100d4ae042ec5ef39ff069a341060add5325"
+  }
+}
