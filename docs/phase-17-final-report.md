@@ -116,6 +116,26 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
   and gear projects, rendered six PNG views and generated an enclosure SVG.
   FreeCAD 1.1.1 independently reopened both STEP files as valid single solids.
 
+### Quest software regression
+
+Unity `6000.3.25f1` passed 340/340 EditMode tests at `dad2ad4`, including
+connection (41), Home (25), display (26) and scene (5) suites. The connection
+tests use the production Unity client, a controlled loopback server and archived
+OCCT mesh data.
+
+Build the managed plugins with `scripts/build-quest-managed.mjs`, then copy
+them into the test project's `Assets/Plugins/Kreoda.Managed`. Point
+`KREODA_DESKTOP_PACKAGE` at a Desktop `package.json` from which Node can resolve
+`ws`, create the checkout's `.codex/tmp` directory and use a short writable
+temporary path. Run Unity with `-batchmode -nographics -runTests -testPlatform
+EditMode -testResults <absolute-xml-path>` against `clients/quest-unity`.
+
+Unity also built the Android ARM64 APK from `dad2ad4`. The build completed
+with zero errors and 37 warnings. Android Build Tools 36.0.0 confirmed the
+`com.kreoda.quest` package, target SDK 36, `arm64-v8a` and a valid APK v2
+signature. The 44,407,669-byte APK had SHA-256
+`e0a3f98af536109ff7ba131d0232f04a1c92074c84c1a3bce79ecba49cbda8b0`.
+
 ## 3. Architecture outcome
 
 - B-Rep/OCAF remains authoritative; no mesh authority, no second CAD engine.
@@ -139,8 +159,9 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
    Full-suite Pass@1 and Pass@3 remain unmeasured.
    [Raw pilot results](benchmarks/paired-pilot-2026-12-12.json)
 2. **Ubuntu Server**: Ubuntu 24.04 CI passed the no-display OCCT and Agent
-   tests, kernel holdouts and the relocated x64 package.
-   [Workflow and artifact](https://github.com/JackoPeru/Kreoda/actions/runs/48871077937)
+   tests, kernel holdouts, benchmark resume regression and the relocated x64
+   package at `4f14a99`.
+   [Workflow and artifact](https://github.com/JackoPeru/Kreoda/actions/runs/48990542106)
 3. **External MCP clients**: Codex ran direct MCP calls. Claude Code and
    Hermes Agent ran local scripted tool-selection sessions. All three
    created and inspected a real OCCT solid. These sessions verified the
