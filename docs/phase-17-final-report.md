@@ -115,6 +115,12 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
 - December 12 portable Windows runtime: evaluated and reopened the enclosure
   and gear projects, rendered six PNG views and generated an enclosure SVG.
   FreeCAD 1.1.1 independently reopened both STEP files as valid single solids.
+- A separate official MCP SDK session sent a single `model` call with the
+  enclosure KML and `analyze: true`. It committed the B-Rep after all seven
+  assertions passed, returned dimensions and measured wall thickness of 2.5 mm,
+  generated four shaded views plus wireframe and transparent PNGs, and wrote a
+  verified STEP. FreeCAD independently reopened the STEP as one valid
+  110 × 70 × 35 mm solid.
 
 ### Quest software regression
 
