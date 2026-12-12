@@ -2,7 +2,7 @@
 export const TOKENIZER_ID = "kreoda-proxy-v1 (UTF-8 bytes + identifier/punctuation split; not a BPE model tokenizer)";
 
 export const CORE_SPEC = `KREODA MODELING LANGUAGE 1 (KML)
-MCP model analyze:true returns per-body B-Rep bboxMm=[minX,minY,minZ,maxX,maxY,maxZ] and dimensionsMm=[X,Y,Z] in mm.
+MCP model analyze:true returns analysis.ok/findings and per-body id, valid, volume, bboxMm=[minX,minY,minZ,maxX,maxY,maxZ], dimensionsMm=[X,Y,Z] in mm.
 Units are mm; numbers accept mm cm m in deg rad. Bare numbers use the document unit (default mm).
 Assignment:  body = box(w,d,h) |> fillet(edges.vertical, r=2) |> shell(t=2, open=faces.top) |> holes(d=4, at=[(-40,-20),(40,20)])
 Pipeline operations create parametric B-Rep features in the authoritative OCCT core; each keeps history.
@@ -90,7 +90,7 @@ threaded_rod(diameter,pitch,length,...) and threaded_hole(diameter,pitch,depth,b
 export const MCP_TOOLS = [
   {
     name: "model",
-    description: "Run atomic KML model/edits; asserts and optional analysis. Example: `body = box(10,10,10)`.",
+    description: "Run atomic KML with asserts; analyze:true returns per-body dimensionsMm and valid. Reuse if conclusive. Example: `body = box(10,10,10)`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -106,7 +106,7 @@ export const MCP_TOOLS = [
   },
   {
     name: "inspect",
-    description: "Query summary/features/faces/edges/measure/validate/select.",
+    description: "Per-feature inspect: pass params.featureId.",
     inputSchema: {
       type: "object",
       properties: {
