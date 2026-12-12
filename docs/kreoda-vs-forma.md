@@ -185,6 +185,24 @@ The source report SHA-256 is
 The separately rescored JSON SHA-256 is
 `3CC4A9D4D71A1D1553B586FAFFED3015CA9A6506BE86ACCCE093FD1F16ABEC03`.
 
+Among the first 75 matched attempts, both engines passed independent geometry
+checks in 14 pairs. These medians describe that subset.
+
+| Metric | Kreoda | Forma |
+| --- | ---: | ---: |
+| Agent elapsed time (s) | 11.07 | 15.56 |
+| Time in modelling MCP calls (ms) | 153.86 | 0.90 |
+| MCP calls per candidate | 4 | 2.5 |
+| Input tokens | 4,820 | 5,030 |
+| Output tokens | 511.5 | 813.5 |
+| Reasoning tokens | 262.5 | 612.5 |
+| Total tokens | 5,312.5 | 5,720.5 |
+| Sampled peak MCP process-tree RAM (MiB) | 96.0 | 12.6 |
+
+RAM sampling covers modelling calls. The selection identifies attempts by
+task and attempt index. The analysis JSON SHA-256 is
+`42B5246E180C4636D7A7CC7AC5F6B83061DC2F79806A241891143885DDAF4D96`.
+
 A supplemental FreeCAD pass measured the M16 bushing bores in the five STEP
 artifacts emitted after resuming. Three cross sections per artifact gave
 equivalent diameters of 12.000 mm for both Kreoda exports and 11.996 mm,
