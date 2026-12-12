@@ -103,7 +103,7 @@ A claim is listed as PASS only with a command/run in this session.
 
 | # | Gate | Why blocked | Consequence |
 |---|---|---|---|
-| 18 | Live autonomous agent benchmark | Four Flash Next Autonomous pilot candidates passed independent geometry verification. The resumable 50-task run at `4f14a99` progressed to 49 completed candidates after inference recovered, then paused again on HTTP 429. | Full suite success rates are unmeasured. The run can continue from its checkpoint. |
+| 18 | Live autonomous agent benchmark | Four Flash Next Autonomous pilot candidates passed independent geometry verification. By the December 12 21:01 UTC checkpoint, the resumable 50-task run at `4f14a99` had recorded 132 of 300 candidates. An offline re-score counted 42 confirmed empty scenes as failures. | Full suite success rates remain open. [Partial results](kreoda-vs-forma.md) |
 | 19 | Ubuntu Server headless run | Ubuntu 24.04 without display, real OCCT, agent tests, kernel holdouts and portable-package execution | PASS for the tested commits |
 | 20 | External MCP clients | Codex, Claude Code and Hermes Agent each created and inspected a real OCCT solid through their own MCP client | PASS for local client interoperability. Hermes production gateway and voice were outside the client test. |
 | 21 | Live Desktop/Quest co-editing with headless MCP | The real Quest client in Unity Editor authenticated to the Desktop relay and consumed native OCCT meshes at revisions 1–4 while Desktop and MCP edited the document. | Software co-edit passed. Co-edit on the headset remains open. |

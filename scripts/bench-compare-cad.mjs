@@ -6,7 +6,6 @@ import { mkdir, mkdtemp, readFile, readdir, realpath, stat, writeFile } from "no
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { BENCH_TASKS } from "../packages/agent/dist/bench/tasks.js";
 import { EDIT_SEEDS } from "./bench-edit-seeds.mjs";
 import { acquireRunLock, candidateAudit, configFingerprint, makeCandidateSlots, markInterrupted, nextExecutionTry, readJson, requestProviderJson, slotDisposition, terminalResults, validateCheckpoint, writeJsonAtomic } from "./bench-resume.mjs";
 
@@ -567,7 +566,7 @@ async function runVerifier(settings, artifact, taskId, options) {
   return { ...verification, artifact: file, verifierExitCode: run.exitCode };
 }
 
-function checkRequirements(task, verification, editCheck, nativeExport, printAnalysis) {
+function checkRequirements(task, verification, editCheck, nativeExport, printAnalysis, agent, engine, harnessExport) {
   const req = [...(verification?.checks ?? []), ...(verification?.assertions ?? [])];
   if (editCheck) req.push(editCheck);
   if (nativeExport) req.push({ name: `nativeExport:${task.export.format}`, kind: "exportRoundTrip",
@@ -584,27 +583,88 @@ function checkRequirements(task, verification, editCheck, nativeExport, printAna
   if (["unverified", "error"].includes(verification?.status) && !req.some((item) => item.name === "geometry")) {
     req.unshift({ name: "geometry", status: "unverified", reason: verification?.reason ?? "No independently verified STEP geometry." });
   }
-  return req;
+  return requirementsWithEmptySceneFailure(req, agent, verification, engine, harnessExport);
 }
 
 const GEOMETRY_CHECK_KINDS = new Set(["geometry", "bbox", "volume", "volumeRel", "valid", "bodies", "clearance", "noInterference", "thickness", "holeCount", "holeDiameter"]);
 const UNMEASURED_AGENT_STATUSES = new Set(["mcp_error", "mcp_timeout", "provider_error", "provider_rate_limit", "timeout"]);
+const EMPTY_SCENE_MESSAGE = "EXPORT_FAILED: nothing to export: the document has no solids";
+
+function hasExplicitEmptySceneExport(engine, harnessExport) {
+  if (harnessExport?.status !== "error" || harnessExport.result?.isError !== true) return false;
+  const content = harnessExport.result.content?.[0];
+  if (typeof content !== "string") return false;
+  if (engine === "kreoda") {
+    try {
+      const error = JSON.parse(content)?.error;
+      return error?.code === "EXPORT_FAILED" && error.message === EMPTY_SCENE_MESSAGE;
+    } catch { return false; }
+  }
+  return engine === "forma" && content.trim() === "ERR: scene has no parts to export";
+}
+
+function isMeasuredEmptySceneFailure(agent, verification, engine, harnessExport) {
+  return !UNMEASURED_AGENT_STATUSES.has(agent?.status)
+    && !verification?.metrics
+    && hasExplicitEmptySceneExport(engine, harnessExport);
+}
+
+function requirementsWithEmptySceneFailure(requirements, agent, verification, engine, harnessExport) {
+  if (!isMeasuredEmptySceneFailure(agent, verification, engine, harnessExport)) return requirements;
+  const result = [...requirements];
+  const geometryIndex = result.findIndex((check) => check.name === "geometry");
+  const failedGeometry = { name: "geometry", kind: "geometry", status: "fail", reason: "Harness export explicitly confirmed that the document has no solids." };
+  if (geometryIndex < 0) result.unshift(failedGeometry);
+  else result[geometryIndex] = { ...result[geometryIndex], status: "fail", reason: failedGeometry.reason };
+  return result;
+}
 
 function scoreChecks(checks) {
   if (checks.some((check) => check.status === "fail")) return "fail";
   return checks.length && checks.every((check) => check.status === "pass") ? "pass" : "unmeasured";
 }
 
-function candidateScores(agent, verification, requirements) {
-  if (UNMEASURED_AGENT_STATUSES.has(agent.status)) {
+function candidateScores(agent, verification, requirements, engine, harnessExport) {
+  if (UNMEASURED_AGENT_STATUSES.has(agent?.status)) {
     return { geometry: "unmeasured", agentCompletion: "unmeasured", fullRequirements: "unmeasured" };
   }
   const measuredGeometryChecks = (verification?.checks ?? []).filter((check) => GEOMETRY_CHECK_KINDS.has(check.kind));
+  const emptySceneFailure = isMeasuredEmptySceneFailure(agent, verification, engine, harnessExport);
+  const effectiveRequirements = requirementsWithEmptySceneFailure(requirements, agent, verification, engine, harnessExport);
   return {
-    geometry: verification?.metrics ? scoreChecks(measuredGeometryChecks) : "unmeasured",
+    geometry: verification?.metrics ? scoreChecks(measuredGeometryChecks) : emptySceneFailure ? "fail" : "unmeasured",
     agentCompletion: agent.status === "final" && agent.finalEmitted ? "pass" : "fail",
-    fullRequirements: scoreChecks(requirements),
+    fullRequirements: scoreChecks(effectiveRequirements),
   };
+}
+
+/**
+ * Rescore a stored paired-cad-report/v1 without changing its source records.
+ * Offline invocation, writing a separate report from repo root:
+ * node --input-type=module -e 'import { readFile, writeFile } from "node:fs/promises"; import { rescoreReport } from "./scripts/bench-compare-cad.mjs"; await writeFile(process.argv[2], JSON.stringify(rescoreReport(JSON.parse(await readFile(process.argv[1], "utf8"))), null, 2) + "\n")' SOURCE.json DERIVED.json
+ */
+export function rescoreReport(report) {
+  const taskIds = report?.config?.taskIds;
+  const attemptBudget = report?.config?.attempts;
+  if (report?.schema !== "paired-cad-report/v1" || typeof report.status !== "string" || typeof report.partial !== "boolean"
+    || !Array.isArray(taskIds) || !taskIds.every((id) => typeof id === "string") || new Set(taskIds).size !== taskIds.length
+    || !Number.isInteger(attemptBudget) || attemptBudget < 1 || !Array.isArray(report.results)) {
+    throw new TypeError("expected paired-cad-report/v1 with status, partial, config.taskIds, config.attempts, and results");
+  }
+  const taskIdSet = new Set(taskIds);
+  const results = report.results.map((result) => {
+    if (!result || typeof result !== "object" || Array.isArray(result)) throw new TypeError("report.results must contain objects");
+    if (result.schema !== "paired-cad-result/v1") return result;
+    if (!taskIdSet.has(result.taskId) || !["kreoda", "forma"].includes(result.engine)
+      || !Number.isInteger(result.attempt) || result.attempt < 1 || result.attempt > attemptBudget
+      || !result.agent || typeof result.agent.status !== "string" || !Array.isArray(result.requirements)) {
+      throw new TypeError("paired-cad-result/v1 entry is malformed or outside config.taskIds/attempts");
+    }
+    const requirements = requirementsWithEmptySceneFailure(result.requirements, result.agent, result.independentGeometry, result.engine, result.harnessExport);
+    const scores = candidateScores(result.agent, result.independentGeometry, requirements, result.engine, result.harnessExport);
+    return { ...result, requirements, scores };
+  });
+  return { ...report, results, summary: summarizeResults(taskIds.map((id) => ({ id })), results, attemptBudget) };
 }
 
 function metricResult(states, totalTasks, label) {
@@ -908,8 +968,8 @@ async function runCandidate({ engine, task, attempt, ordinal, executionTry, arti
       nativeExport = { status: "unverified", reason: "The final independent STEP reference is unavailable." };
     }
   }
-  const requirements = checkRequirements(task, verification, editCheck, nativeExport, printAnalysis);
-  const scores = candidateScores(agent, verification, requirements);
+  const requirements = checkRequirements(task, verification, editCheck, nativeExport, printAnalysis, agent, engine, harnessExport);
+  const scores = candidateScores(agent, verification, requirements, engine, harnessExport);
   const modelling = calls.filter((call) => call.name === (engine === "kreoda" ? "model" : "eval") && call.mcpMs !== null);
   const firstError = calls.findIndex((call) => call.isError);
   const timing = {
@@ -1047,6 +1107,7 @@ async function main() {
   try { options = parseArgs(process.argv.slice(2)); }
   catch (error) { log("argument_error", jsonLogError(Object.assign(error, { code: "ARGUMENTS" })), "error"); process.exitCode = 2; return; }
   if (options.help) { process.stdout.write(usage()); return; }
+  const { BENCH_TASKS } = await import("../packages/agent/dist/bench/tasks.js");
   if (options.list) {
     const categories = [...new Set(BENCH_TASKS.map((task) => task.category))];
     process.stdout.write(`${JSON.stringify({ count: BENCH_TASKS.length, categories, tasks: BENCH_TASKS.map(({ id, title, category, difficulty, holdout }) => ({ id, title, category, difficulty, holdout: Boolean(holdout) })) }, null, 2)}\n`);
@@ -1077,7 +1138,7 @@ async function runSuite(prepared, options, selected) {
       samplingNote: PROCESS_MEMORY_SAMPLING_NOTE,
       inclusionBasis: PROCESS_MEMORY_INCLUSION, windowBasis: PROCESS_MEMORY_WINDOW,
     },
-    scoring: "Separate measurable geometry, agent FINAL completion, and complete task requirements; Pass@k uses 1-based attempt ordinals and reports eligible denominators.",
+    scoring: "Separate measurable geometry, agent FINAL completion, and complete task requirements; exact harness no-solids export errors fail geometry when metrics are absent and agent status is measured; Pass@k uses 1-based attempt ordinals and reports eligible denominators.",
   };
   const fingerprint = configFingerprint(suiteConfig);
   suiteConfig.resumeFingerprint = fingerprint;
@@ -1172,7 +1233,9 @@ async function runSuite(prepared, options, selected) {
   if (rateLimited) process.exitCode = 75;
 }
 
-main().catch((error) => {
-  log("fatal_error", jsonLogError(error), "error");
-  process.exitCode = 2;
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    log("fatal_error", jsonLogError(error), "error");
+    process.exitCode = 2;
+  });
+}

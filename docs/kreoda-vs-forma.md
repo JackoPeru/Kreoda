@@ -165,6 +165,26 @@ and 9 of 24 Forma candidates. The `FINAL` counts were 2 and 10 respectively.
 These are separate partial counts, primarily from the first eight primitive
 tasks. The provider paused the run before the first Forma enclosure candidate.
 
+The December 12 checkpoint at 21:01 UTC contained 132 of 300 candidates, six
+per task for the first 22 tasks. The archived export responses confirmed 37
+empty Kreoda scenes and 5 empty Forma scenes. The revised scorer counts those
+as geometry and requirements failures. Provider failures and missing oracle
+measurements remain unmeasured. The correction ran offline against a copy of
+the raw report and issued no model requests.
+
+| Partial result | Kreoda | Forma |
+| --- | ---: | ---: |
+| Geometry Pass@1 | 9/21 | 7/18 |
+| Geometry Pass@3 | 11/20 | 9/16 |
+| Agent FINAL Pass@1 | 0/22 | 1/22 |
+| Agent FINAL Pass@3 | 1/22 | 10/21 |
+
+Each denominator counts eligible tasks for that metric and attempt window.
+The source report SHA-256 is
+`BED1E3BA56CA54986E56393A69F1C0D26303B6FB03F26C51C6C11B61CE8F0F00`.
+The separately rescored JSON SHA-256 is
+`3CC4A9D4D71A1D1553B586FAFFED3015CA9A6506BE86ACCCE093FD1F16ABEC03`.
+
 A supplemental FreeCAD pass measured the M16 bushing bores in the five STEP
 artifacts emitted after resuming. Three cross sections per artifact gave
 equivalent diameters of 12.000 mm for both Kreoda exports and 11.996 mm,
