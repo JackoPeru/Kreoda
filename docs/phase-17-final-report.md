@@ -136,11 +136,11 @@ them into the test project's `Assets/Plugins/Kreoda.Managed`. Point
 temporary path. Run Unity with `-batchmode -nographics -runTests -testPlatform
 EditMode -testResults <absolute-xml-path>` against `clients/quest-unity`.
 
-Unity also built the Android ARM64 APK from `dad2ad4`. The build completed
-with zero errors and 37 warnings. Android Build Tools 36.0.0 confirmed the
+Unity also built the Android ARM64 APK from `3695c51`. The build completed
+with zero errors and 35 warnings. Android Build Tools 36.0.0 confirmed the
 `com.kreoda.quest` package, target SDK 36, `arm64-v8a` and a valid APK v2
-signature. The 44,407,669-byte APK had SHA-256
-`e0a3f98af536109ff7ba131d0232f04a1c92074c84c1a3bce79ecba49cbda8b0`.
+signature. The 44,407,233-byte APK had SHA-256
+`27aa5a9bbed0f64a0a7b63507e2dbd0e4859bbe8aee4e481dc0b63fb77e171b7`.
 
 ## 3. Architecture outcome
 

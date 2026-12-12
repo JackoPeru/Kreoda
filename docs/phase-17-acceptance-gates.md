@@ -149,7 +149,7 @@ A claim is listed as PASS only with a command/run in this session.
   `6000.3.25f1` and managed assemblies built from the same commit. These
   include 41 connection, 25 Home, 26 display, and 5 scene tests. The wire
   fixture used `ws` 8.23.1 and archived CAD mesh data.
-- The Unity Android build at `dad2ad4` produced a 44,407,669-byte
+- The Unity Android build at `3695c51` produced a 44,407,233-byte
   `com.kreoda.quest` APK with zero build errors. `apksigner` verified its v2
   signature. The ZIP payload contained the ARM64 Unity and IL2CPP libraries.
 - In a hidden Desktop and Unity Editor run on December 12, the Quest client
