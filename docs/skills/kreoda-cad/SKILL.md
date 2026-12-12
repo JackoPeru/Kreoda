@@ -29,9 +29,11 @@ the OCCT B-Rep kernel build it.
    Name the main shape. Use `@label` on features you will edit later.
 3. **Include mandatory asserts** for every hard requirement. The whole native
    transaction rolls back if any fails.
-4. **Call `model`** (MCP) or `kreoda eval` (CLI) with the program.
+4. **Call `model`** (MCP) or `kreoda eval` (CLI) with the program. With
+   `analyze:true`, MCP returns validity, volume and dimensions in the same
+   response.
 5. **Inspect only what is uncertain** (`volume`, `bbox`, `faces`, `thickness`,
-   `interference`, `select`). Do not dump all topology.
+   `interference`, `select`).
 6. **Correct incrementally**: `set body.width = 120`, `set h1.diameter = 10`.
    Re-run the relevant asserts. Do not rebuild unrelated features.
 7. **Export** with verification. **Render** only when the user or a multimodal
@@ -78,13 +80,17 @@ Selectors: `faces.top|bottom|side|planar|cylindrical(d=)|parallel_to(axis.z)`,
 ## MCP calls
 
 - `model {script, incremental?, analyze?}` — atomic; returns revision, changed
-  symbols, asserts, export checks, compact findings.
+  symbols, asserts, export checks and optional B-Rep analysis.
 - `inspect {method, params}` — `summary`, `volume`, `bbox`, `thickness`,
   `interference`, `faces`, `edges`, `select`, `validate`.
 - `transaction {action}` — `begin`, `commit`, `rollback`, `undo`, `redo`,
   `checkpoint`, `restore`, `status`.
 - `export {format,path,verify,render?,blueprint?}`.
 - `spec {topic?}` — progressive docs.
+
+For a document already open in Desktop, use MCP in `--relay` mode and
+reference the existing persistent feature with `feature("persistent-id")`.
+Desktop owns its file operations in that shared session.
 
 ## Error handling
 

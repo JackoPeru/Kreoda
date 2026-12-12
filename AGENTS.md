@@ -45,6 +45,9 @@ node scripts/run-dotnet-tests.mjs
 Headless CLI: `node packages/agent/bin/kreoda.mjs <command>`. MCP:
 `node packages/agent/bin/kreoda.mjs mcp --project model.icad --workdir .`.
 Set `KREODA_CORE` when the core is not in the repo build layout.
+Use `mcp --relay URL --workdir DIR` with a trusted-device identity for an
+existing Desktop document. See [headless installation](docs/headless-install.md)
+and [MCP configurations](clients/mcp/README.md).
 
 ## Code map
 

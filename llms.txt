@@ -12,6 +12,7 @@
 - [KML EBNF](docs/grammar/kml.ebnf)
 - [KML GBNF for constrained decoding](docs/grammar/kml.gbnf)
 - [Headless installation](docs/headless-install.md)
+- [MCP client configurations](clients/mcp/README.md)
 - [Agent skill](docs/skills/kreoda-cad/SKILL.md)
 - [AGENTS.md](AGENTS.md)
 - [Kreoda vs Forma](docs/kreoda-vs-forma.md)
@@ -30,6 +31,7 @@ kreoda render model.icad --out preview.png --views iso,front,top,right
 kreoda render model.icad --out blueprint.svg --blueprint
 kreoda export model.icad --format step --out part.step
 kreoda mcp --project model.icad --workdir .
+kreoda mcp --relay ws://127.0.0.1:PORT --workdir .
 kreoda agent "task" --project model.icad --model <openai-compatible-model>
 kreoda bench kernel --json
 kreoda bench agent --json
@@ -40,40 +42,44 @@ Entry point: `packages/agent/bin/kreoda.mjs` (Node 22+). Native core:
 
 ## MCP tools (5)
 
-- `model` — atomic KML execution, asserts, optional analysis
+- `model` — atomic KML execution and asserts. Use `analyze:true` for
+  per-body B-Rep validity, volume and dimensions in millimetres.
 - `inspect` — B-Rep summary/measures/selectors
 - `transaction` — begin/commit/rollback/undo/redo/checkpoint/restore/status
 - `export` — verified STEP/STL/3MF/OBJ/GLTF/GLB/ICAD, CPU render/blueprint
 - `spec` — progressive docs
 
-MCP schema: 976 `kreoda-proxy-v1` tokens (explicitly not a BPE tokenizer);
-Forma's published schema is 900 `o200k` tokens — different tokenizers, no
-equivalence claimed.
+The five-tool schema measured 432 `o200k_base` tokens at `94663f6`. The current
+schema remains at 995 tokens with the internal `kreoda-proxy-v1` estimate.
 
 ## Invariants
 
 - B-Rep is canonical; meshes are derived.
-- Persistent OCAF IDs, never array indices.
-- One KML program = one atomic native transaction and undo group.
-- Deterministic kernel checks; LLM output is never an oracle.
+- Selectors resolve persistent OCAF IDs.
+- KML programs run atomically. An explicit transaction can group several
+  calls into one Undo operation.
+- Kernel checks and independent measurements determine geometry acceptance.
 - Exports are verified by independent parsing and a fresh-kernel re-import.
 
 ## Status
 
 - Kernel benchmark: 50/50 (2/2 holdout), Windows 11, OCCT 8.0.1.
-- AI layer tests: 22/22.
-- Native CTest: 458/458 (including visibility and swept-thread regressions).
-- .NET regression: 479/479; Desktop unit: 688/688; protocol 75/75; command schema 34/34.
-- Live LLM agent benchmark: BLOCKED (no endpoint/credentials).
-- Ubuntu Server execution: BLOCKED (no WSL/Docker on the test host; source
-  instructions provided).
+- Windows Agent tests: 65/65 against real OCCT at `4a53d1e`. The full hosted
+  Windows regression passed at `8a56924`.
+- Ubuntu 24.04 CI executed and validated the relocated x64 package headlessly.
+- Codex, Claude Code and Hermes Agent created and inspected a real model.
+  The Codex check used direct calls. Claude Code and Hermes used scripted
+  local providers that selected the real MCP tools.
+- Flash Next Autonomous completed two matched pilot attempts per engine.
+  The full comparative suite and physical Quest acceptance remain open.
 
 ## Honest limits
 
 Native `thread(...)` performs a swept helical B-Rep with ISO metric basic-profile geometry and ISO-derived flats and depths; `threaded_rod`/
 `threaded_hole` are faster square-thread helpers. Exact 60-degree flanks are covered by a profile-wire regression test; tolerance classes and rounded roots remain open. Native surface loft/sweep/offset/trim/extend/thicken are
 exposed in KML 1 and covered by end-to-end tests (including sew, open and solid modes).
-Standalone MCP is a
-headless session, not the live Desktop/Quest session bridge. Blueprint HLR is
-raster-approximate. Overhang/bridge/stability are heuristics; mass with infill
-is not modelled.
+Standalone MCP opens its own document. The `--relay` mode joins an existing
+Desktop document using a trusted device identity. Desktop retains its save
+and export operations in a shared session. Blueprint HLR is raster-approximate.
+Print checks label overhang, bridge and stability as heuristics and report
+solid mass as an estimate.
