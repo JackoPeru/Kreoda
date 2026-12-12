@@ -141,8 +141,11 @@ STEP case. Forma's tested STEP contained only planar faces and failed that
 case's cylindrical-surface requirement.
 
 On December 12 the live Flash Next Autonomous pilot passed geometry and
-emitted FINAL for both engines across two attempts in alternating order. The
-50-task launch received HTTP 429 before its first CAD call and was stopped.
+emitted FINAL for both engines across two attempts in alternating order.
+Kreoda used one modelling call and two inspection calls per attempt,
+consuming 4,154 and 4,197 tokens. Forma used one call per attempt, consuming
+3,363 and 3,377 tokens. The 50-task launch received HTTP 429 before its first
+CAD call and was stopped. [December 12 pilot](benchmarks/paired-pilot-2026-12-12.json)
 
 Overall mission status remains **NO-GO**. Full-suite matched comparisons and
 physical Quest acceptance remain open.

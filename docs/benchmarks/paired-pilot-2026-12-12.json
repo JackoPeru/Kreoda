@@ -1,0 +1,445 @@
+{
+  "schema": "kreoda-paired-pilot/v1",
+  "runId": "paired-2026-12-12T09-40-56-469Z-18212",
+  "configuration": {
+    "schema": "paired-cad-suite/v1",
+    "runId": "paired-2026-12-12T09-40-56-469Z-18212",
+    "formaRevision": "5cecae80d791c63d0e9524996b51a3183d6f472c",
+    "formaSourceRevisionVerified": true,
+    "model": "qwen3.8-flash-next-autonomous",
+    "temperature": 0,
+    "attempts": 2,
+    "iterations": 3,
+    "maxTokensPerTurn": 1024,
+    "timeoutMs": 180000,
+    "provider": "OpenAI-compatible (environment values withheld)",
+    "sdk": {
+      "name": "@modelcontextprotocol/sdk",
+      "version": "1.32.2",
+      "packageJson": {
+        "name": "package.json",
+        "sizeBytes": 6511,
+        "sha256": "7a8d6f79ee52e2bf7cfe23f2d79f7e3c0ab6a3912a340ec345d6ff014534d59d"
+      }
+    },
+    "binaries": {
+      "node": {
+        "name": "node.exe",
+        "sizeBytes": 92825416,
+        "sha256": "3602f2bb1a10f2cbab4c36886218a33c1ab3db87290e73b033c46c77147d0237"
+      },
+      "kreodaCli": {
+        "name": "kreoda.mjs",
+        "sizeBytes": 572,
+        "sha256": "6f99f3886d329fa24083dbdb5ab81704a0bdafeca727e95cfb65d0112954ee0b"
+      },
+      "kreodaCore": {
+        "name": "kreoda-core.exe",
+        "sizeBytes": 2846208,
+        "sha256": "72ce65bb3ce3110a941024c1dd08d31144f46b053494b05efd2980af6c7205ef"
+      },
+      "formaMcp": {
+        "name": "forma-mcp.exe",
+        "sizeBytes": 3270656,
+        "sha256": "a82444375561ff5cfb46bb48a22c09756ff83dc04fb494f41fe3dd6b5e65ba2f"
+      },
+      "freecadPython": {
+        "name": "python.exe",
+        "sizeBytes": 107192,
+        "sha256": "9f39d408af13e4cad724fde6c512e53fb887b827e27846ff6e17d1a74f5667b8"
+      },
+      "runner": {
+        "name": "bench-compare-cad.mjs",
+        "sizeBytes": 45121,
+        "sha256": "efc11aa21041bd642093dc5ba9ee7f89650e534228d2dacc94697c13e16ac2a1"
+      },
+      "stepVerifier": {
+        "name": "bench-compare-step.py",
+        "sizeBytes": 25882,
+        "sha256": "289845928e3fb82eee55f9e2cc613633d647d7f12294c5cb4db311b734521079"
+      },
+      "editSeeds": {
+        "name": "bench-edit-seeds.mjs",
+        "sizeBytes": 1519,
+        "sha256": "130d8e4b62388e290291ae33b9e3878e8596168bc56e703e79dca292bdcd103f"
+      },
+      "assemblyVerifier": {
+        "name": "bench_step_assembly.py",
+        "sizeBytes": 5927,
+        "sha256": "4dc80e9d78614a9e070e4d47018fbd1c6a80a80c32675f5373e69ef148a6f77d"
+      },
+      "compiledBenchTasks": {
+        "name": "tasks.js",
+        "sizeBytes": 24619,
+        "sha256": "59de163299826510f07f0a8dcb3c123c4f89dd50c364dff77f5e831795e19d74"
+      }
+    },
+    "kreodaCheckout": {
+      "commit": "8a56924a50b7d5510344db6022844737b07020e8",
+      "dirty": true
+    },
+    "taskCount": 1,
+    "taskIds": [
+      "P01-box"
+    ],
+    "scoring": "Separate measurable geometry, agent FINAL completion, and complete task requirements; Pass@k uses 1-based attempt ordinals and reports eligible denominators."
+  },
+  "cases": [
+    {
+      "engine": "kreoda",
+      "taskId": "P01-box",
+      "attempt": 1,
+      "agent": {
+        "status": "final",
+        "error": null,
+        "finalEmitted": true,
+        "toolCalls": 3,
+        "elapsedMs": 7775,
+        "usage": {
+          "inputTokens": 3757,
+          "outputTokens": 397,
+          "reasoningTokens": 85,
+          "totalTokens": 4154
+        }
+      },
+      "toolNames": [
+        "model",
+        "inspect",
+        "inspect"
+      ],
+      "checks": [
+        {
+          "name": "geometry",
+          "kind": "geometry",
+          "status": "pass",
+          "expected": "valid nonempty solid B-Rep",
+          "actual": {
+            "valid": true,
+            "solidCount": 1
+          }
+        },
+        {
+          "name": "bbox:1",
+          "kind": "bbox",
+          "status": "pass",
+          "expected": [
+            100,
+            50,
+            20
+          ],
+          "actual": [
+            100,
+            50,
+            20
+          ],
+          "toleranceMm": 0.5
+        },
+        {
+          "name": "volume:2",
+          "kind": "volume",
+          "status": "pass",
+          "expected": 100000,
+          "actual": 99999.99999999997,
+          "tolerance": 1,
+          "error": 2.9103830456733704E-11
+        }
+      ],
+      "scores": {
+        "geometry": "pass",
+        "agentCompletion": "pass",
+        "fullRequirements": "pass"
+      },
+      "freecadVersion": "1.1.1",
+      "geometry": {
+        "extentsMm": [
+          100,
+          50,
+          20
+        ],
+        "referenceOverlap": {
+          "basis": "Analytic FreeCAD solid from shared dimensions; bounding-box centre aligned, no rotation.",
+          "status": "measured",
+          "referenceVolumeMm3": 99999.99999999997,
+          "intersectionVolumeMm3": 99999.99999999997,
+          "unionVolumeMm3": 99999.99999999997,
+          "symmetricDifferenceMm3": 0,
+          "volumeIoU": 1
+        },
+        "solidCount": 1,
+        "volumeMm3": 99999.99999999997
+      },
+      "step": {
+        "name": "scene.step",
+        "sizeBytes": 15376,
+        "sha256": "42a99226b16f308fb8c9c14d9787357263eab7dcbb0deba29529e736c3430c62"
+      },
+      "rawTraceSha256": "67c5176bd7a2fc18fb77092991b3820c13199d8c625e9af32a157ed48bad2d44"
+    },
+    {
+      "engine": "forma",
+      "taskId": "P01-box",
+      "attempt": 1,
+      "agent": {
+        "status": "final",
+        "error": null,
+        "finalEmitted": true,
+        "toolCalls": 1,
+        "elapsedMs": 7453,
+        "usage": {
+          "inputTokens": 3023,
+          "outputTokens": 340,
+          "reasoningTokens": 141,
+          "totalTokens": 3363
+        }
+      },
+      "toolNames": [
+        "eval"
+      ],
+      "checks": [
+        {
+          "name": "geometry",
+          "kind": "geometry",
+          "status": "pass",
+          "expected": "valid nonempty solid B-Rep",
+          "actual": {
+            "valid": true,
+            "solidCount": 1
+          }
+        },
+        {
+          "name": "bbox:1",
+          "kind": "bbox",
+          "status": "pass",
+          "expected": [
+            100,
+            50,
+            20
+          ],
+          "actual": [
+            100,
+            50,
+            20
+          ],
+          "toleranceMm": 0.5
+        },
+        {
+          "name": "volume:2",
+          "kind": "volume",
+          "status": "pass",
+          "expected": 100000,
+          "actual": 99999.99999999997,
+          "tolerance": 1,
+          "error": 2.9103830456733704E-11
+        }
+      ],
+      "scores": {
+        "geometry": "pass",
+        "agentCompletion": "pass",
+        "fullRequirements": "pass"
+      },
+      "freecadVersion": "1.1.1",
+      "geometry": {
+        "extentsMm": [
+          100,
+          50,
+          20
+        ],
+        "referenceOverlap": {
+          "basis": "Analytic FreeCAD solid from shared dimensions; bounding-box centre aligned, no rotation.",
+          "status": "measured",
+          "referenceVolumeMm3": 99999.99999999997,
+          "intersectionVolumeMm3": 99999.99999999997,
+          "unionVolumeMm3": 99999.99999999997,
+          "symmetricDifferenceMm3": 0,
+          "volumeIoU": 1
+        },
+        "solidCount": 1,
+        "volumeMm3": 99999.99999999997
+      },
+      "step": {
+        "name": "scene.step",
+        "sizeBytes": 6323,
+        "sha256": "3c41e82bbc63c29ada7e94f71891074276102dd4914868f855d92e08416a1430"
+      },
+      "rawTraceSha256": "774372e0a572b95fe591f4150ef5ad386786701b47276383d1f10a43b08fbb0d"
+    },
+    {
+      "engine": "forma",
+      "taskId": "P01-box",
+      "attempt": 2,
+      "agent": {
+        "status": "final",
+        "error": null,
+        "finalEmitted": true,
+        "toolCalls": 1,
+        "elapsedMs": 5832,
+        "usage": {
+          "inputTokens": 3035,
+          "outputTokens": 342,
+          "reasoningTokens": 141,
+          "totalTokens": 3377
+        }
+      },
+      "toolNames": [
+        "eval"
+      ],
+      "checks": [
+        {
+          "name": "geometry",
+          "kind": "geometry",
+          "status": "pass",
+          "expected": "valid nonempty solid B-Rep",
+          "actual": {
+            "valid": true,
+            "solidCount": 1
+          }
+        },
+        {
+          "name": "bbox:1",
+          "kind": "bbox",
+          "status": "pass",
+          "expected": [
+            100,
+            50,
+            20
+          ],
+          "actual": [
+            100,
+            50,
+            20
+          ],
+          "toleranceMm": 0.5
+        },
+        {
+          "name": "volume:2",
+          "kind": "volume",
+          "status": "pass",
+          "expected": 100000,
+          "actual": 99999.99999999997,
+          "tolerance": 1,
+          "error": 2.9103830456733704E-11
+        }
+      ],
+      "scores": {
+        "geometry": "pass",
+        "agentCompletion": "pass",
+        "fullRequirements": "pass"
+      },
+      "freecadVersion": "1.1.1",
+      "geometry": {
+        "extentsMm": [
+          100,
+          50,
+          20
+        ],
+        "referenceOverlap": {
+          "basis": "Analytic FreeCAD solid from shared dimensions; bounding-box centre aligned, no rotation.",
+          "status": "measured",
+          "referenceVolumeMm3": 99999.99999999997,
+          "intersectionVolumeMm3": 99999.99999999997,
+          "unionVolumeMm3": 99999.99999999997,
+          "symmetricDifferenceMm3": 0,
+          "volumeIoU": 1
+        },
+        "solidCount": 1,
+        "volumeMm3": 99999.99999999997
+      },
+      "step": {
+        "name": "scene.step",
+        "sizeBytes": 6323,
+        "sha256": "3c41e82bbc63c29ada7e94f71891074276102dd4914868f855d92e08416a1430"
+      },
+      "rawTraceSha256": "942d63d85528951078e637017bcf070c03dd45522bdabacba285ef7250093ad3"
+    },
+    {
+      "engine": "kreoda",
+      "taskId": "P01-box",
+      "attempt": 2,
+      "agent": {
+        "status": "final",
+        "error": null,
+        "finalEmitted": true,
+        "toolCalls": 3,
+        "elapsedMs": 9814,
+        "usage": {
+          "inputTokens": 3765,
+          "outputTokens": 432,
+          "reasoningTokens": 87,
+          "totalTokens": 4197
+        }
+      },
+      "toolNames": [
+        "model",
+        "inspect",
+        "inspect"
+      ],
+      "checks": [
+        {
+          "name": "geometry",
+          "kind": "geometry",
+          "status": "pass",
+          "expected": "valid nonempty solid B-Rep",
+          "actual": {
+            "valid": true,
+            "solidCount": 1
+          }
+        },
+        {
+          "name": "bbox:1",
+          "kind": "bbox",
+          "status": "pass",
+          "expected": [
+            100,
+            50,
+            20
+          ],
+          "actual": [
+            100,
+            50,
+            20
+          ],
+          "toleranceMm": 0.5
+        },
+        {
+          "name": "volume:2",
+          "kind": "volume",
+          "status": "pass",
+          "expected": 100000,
+          "actual": 99999.99999999997,
+          "tolerance": 1,
+          "error": 2.9103830456733704E-11
+        }
+      ],
+      "scores": {
+        "geometry": "pass",
+        "agentCompletion": "pass",
+        "fullRequirements": "pass"
+      },
+      "freecadVersion": "1.1.1",
+      "geometry": {
+        "extentsMm": [
+          100,
+          50,
+          20
+        ],
+        "referenceOverlap": {
+          "basis": "Analytic FreeCAD solid from shared dimensions; bounding-box centre aligned, no rotation.",
+          "status": "measured",
+          "referenceVolumeMm3": 99999.99999999997,
+          "intersectionVolumeMm3": 99999.99999999997,
+          "unionVolumeMm3": 99999.99999999997,
+          "symmetricDifferenceMm3": 0,
+          "volumeIoU": 1
+        },
+        "solidCount": 1,
+        "volumeMm3": 99999.99999999997
+      },
+      "step": {
+        "name": "scene.step",
+        "sizeBytes": 15376,
+        "sha256": "467a7ffd17e7ef6a382b8525c2225cc8f6b7610aca52b31c36fc9337dcd19b12"
+      },
+      "rawTraceSha256": "426f44df1af1ca8fb7e9f54539e5e013409b835d761fc8bf29ae01f1282a3634"
+    }
+  ]
+}
