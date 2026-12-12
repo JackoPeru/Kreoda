@@ -131,6 +131,9 @@ The benchmark now measures sampled peak resident memory during modelling.
 The scripted P01 recovery test observed both real MCP process trees,
 including the Kreoda native child. The report records the sample count and
 the measurement window for each candidate.
+An HTTP 429 pauses the run and retains its checkpoint, including the
+provider's requested retry time. Resume keeps completed candidates and
+starts each interrupted execution in a fresh directory.
 The five incremental tasks now begin from independently checked starting
 parts. A scripted run verified all ten initial and final geometries across
 the two engines. Kreoda preserved the five sets of native feature IDs and
@@ -143,6 +146,9 @@ compare it with the final scene's independently imported STEP. Both engines
 passed the scripted STL, 3MF and GLB round trips. Kreoda passed the analytic
 STEP case. Forma's tested STEP contained only planar faces and failed that
 case's cylindrical-surface requirement.
+The F41/F42 fixtures on both engines produced G-code with Bambu Studio.
+The paired run records print-time and filament annotations, support-on/off
+observations and a separate F42 agent claim. Physical printing is open.
 
 On December 12 the live Flash Next Autonomous pilot passed geometry and
 emitted FINAL for both engines across two attempts in alternating order.

@@ -215,6 +215,19 @@ setting. Every run creates a new directory with configuration, tool traces,
 binary hashes, the STEP artifacts FreeCAD measured, and the scoring report.
 The report keeps unavailable measurements out of the eligible denominators.
 
+On HTTP 429 the process writes `report.json` and `resume.json`, then exits
+with status 75. After the reported `Retry-After` time, rerun with the original
+options and replace `--out` with `--resume <run-directory>`. The runner checks
+the provider, selected tasks and runtime identities. Completed candidates
+keep their scores and interrupted candidates keep their original ordinals.
+Each execution try has its own artifact directory.
+
+Pass `--slicer-exe`, `--slicer-machine`, `--slicer-process` and
+`--slicer-filament` to enable the two print fixtures. Use complete Bambu
+Studio presets. The runner exports a separate STL per candidate, slices with
+support enabled and disabled, and records the G-code, time and filament
+annotations. The test ends at G-code generation.
+
 The runner samples the MCP process and its descendants during model calls
 when the selected Python has `psutil` installed. Set `KREODA_BENCH_PYTHON`
 to an absolute Python path to select that environment. Candidate reports

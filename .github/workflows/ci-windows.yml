@@ -97,6 +97,9 @@ jobs:
           KREODA_CORE: ${{ github.workspace }}/native/kreoda-core/build/Release/kreoda-core.exe
         run: pnpm -r test
 
+      - name: Benchmark checkpoint and lock regression
+        run: node --test scripts/bench-resume.test.mjs
+
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
         with:

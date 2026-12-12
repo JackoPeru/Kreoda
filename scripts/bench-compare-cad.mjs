@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { BENCH_TASKS } from "../packages/agent/dist/bench/tasks.js";
 import { EDIT_SEEDS } from "./bench-edit-seeds.mjs";
+import { acquireRunLock, candidateAudit, configFingerprint, makeCandidateSlots, markInterrupted, nextExecutionTry, readJson, requestProviderJson, slotDisposition, terminalResults, validateCheckpoint, writeJsonAtomic } from "./bench-resume.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..");
@@ -24,14 +25,14 @@ const EXPORT_PROMPT = `${MODELING_PROMPT} Use the export tool without a path whe
 const DEFAULTS = { attempts: 1, iterations: 3, maxTokens: 1024, timeoutMs: 180_000 };
 
 function usage() {
-  return `Paired Kreoda + Forma CAD benchmark\n\nUsage:\n  node scripts/bench-compare-cad.mjs --help\n  node scripts/bench-compare-cad.mjs --list\n  node scripts/bench-compare-cad.mjs [--only ID[,ID...]] [--attempts N] [--iterations N] [--max-tokens N]\n    --forma-mcp PATH --sdk-node-modules PATH --freecad-python PATH --out DIR [--kreoda-cli PATH]\n    [--kreoda-core PATH] [--forma-source PATH] [--timeout-ms N]\n\n--out is required and must be inside the checkout .codex/tmp directory.\nProvider: KREODA_LLM_BASE_URL, KREODA_LLM_MODEL, optional KREODA_LLM_API_KEY.\nTemperature fixed at 0. No provider values or credentials are written to logs.\n`;
+  return `Paired Kreoda + Forma CAD benchmark\n\nUsage:\n  node scripts/bench-compare-cad.mjs --help\n  node scripts/bench-compare-cad.mjs --list\n  node scripts/bench-compare-cad.mjs [--only ID[,ID...]] [--attempts N] [--iterations N] [--max-tokens N]\n    --forma-mcp PATH --sdk-node-modules PATH --freecad-python PATH (--out DIR | --resume RUN_DIR) [--kreoda-cli PATH]\n    [--kreoda-core PATH] [--forma-source PATH] [--timeout-ms N]\n    [--slicer-exe PATH --slicer-machine PATH --slicer-process PATH --slicer-filament PATH]\n\n--out and --resume paths must stay inside the checkout .codex/tmp directory. Resume requires the original knobs and runtime paths.\nOptional slicer config enables isolated F41/F42 STL slicing; without it print metrics stay unmeasured.\nProvider: KREODA_LLM_BASE_URL, KREODA_LLM_MODEL, optional KREODA_LLM_API_KEY.\nTemperature fixed at 0. No provider values or credentials are written to logs.\n`;
 }
 
 function parseArgs(argv) {
   const values = {};
   const only = [];
   const boolean = new Set(["help", "list"]);
-  const accepted = new Set(["help", "list", "only", "attempts", "iterations", "max-tokens", "timeout-ms", "forma-mcp", "sdk-node-modules", "freecad-python", "kreoda-cli", "kreoda-core", "forma-source", "out"]);
+  const accepted = new Set(["help", "list", "only", "attempts", "iterations", "max-tokens", "timeout-ms", "forma-mcp", "sdk-node-modules", "freecad-python", "kreoda-cli", "kreoda-core", "forma-source", "out", "resume", "slicer-exe", "slicer-machine", "slicer-process", "slicer-filament"]);
   for (let i = 0; i < argv.length; i++) {
     const raw = argv[i];
     if (!raw.startsWith("--")) throw new Error(`unexpected argument: ${raw}`);
@@ -62,6 +63,11 @@ function parseArgs(argv) {
     throw new Error(`unknown task id: ${bad}`);
   }
   if (new Set(values.only).size !== values.only.length) throw new Error("--only contains duplicate task ids");
+  if (values.out && values.resume) throw new Error("--out and --resume cannot be combined");
+  const slicerOptions = ["slicer-exe", "slicer-machine", "slicer-process", "slicer-filament"];
+  if (slicerOptions.some((name) => values[name]) && !slicerOptions.every((name) => values[name])) {
+    throw new Error("slicer config requires --slicer-exe, --slicer-machine, --slicer-process, and --slicer-filament");
+  }
   return values;
 }
 
@@ -86,7 +92,7 @@ function sanitize(value) {
 
 function jsonLogError(error) {
   const message = sanitizeText(error?.message ?? error ?? "unknown error");
-  return { code: error?.code ?? "ERROR", message };
+  return { code: error?.code ?? "ERROR", message, ...(error?.retryAfter ? { retryAfter: error.retryAfter } : {}) };
 }
 
 async function fileIdentity(path) {
@@ -172,17 +178,9 @@ function usageFrom(raw) {
 }
 
 async function chat(provider, messages, tools, maxTokens, timeoutMs) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetch(`${provider.baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(provider.apiKey ? { authorization: `Bearer ${provider.apiKey}` } : {}) },
-      body: JSON.stringify({ model: provider.model, messages, tools, tool_choice: "auto", temperature: 0, max_tokens: maxTokens }),
-      signal: controller.signal,
-    });
-    if (!response.ok) throw Object.assign(new Error(`provider returned HTTP ${response.status}`), { code: "PROVIDER_HTTP" });
-    const body = await response.json();
+    const body = await requestProviderJson(provider,
+      { model: provider.model, messages, tools, tool_choice: "auto", temperature: 0, max_tokens: maxTokens }, timeoutMs);
     const message = body.choices?.[0]?.message;
     if (!message) throw Object.assign(new Error("provider response omitted assistant message"), { code: "PROVIDER_RESPONSE" });
     return {
@@ -192,11 +190,8 @@ async function chat(provider, messages, tools, maxTokens, timeoutMs) {
       usage: usageFrom(body.usage),
     };
   } catch (error) {
-    if (controller.signal.aborted) throw Object.assign(new Error(`provider turn timed out after ${timeoutMs} ms`), { code: "TIMEOUT" });
     if (error?.code) throw error;
     throw Object.assign(new Error("provider request failed"), { code: "PROVIDER_REQUEST" });
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -227,7 +222,9 @@ function toolExportArgs(engine, task, directory, input) {
   delete args.path;
   delete args.paths;
   delete args.out;
-  const ext = engine === "forma" ? formatExtension(task.export?.format ?? "step") : formatExtension(args.format ?? task.export?.format ?? "step");
+  const ext = formatExtension(engine === "forma"
+    ? task.export?.format ?? args.format ?? "step"
+    : args.format ?? task.export?.format ?? "step");
   args.path = join(directory, `model-export.${ext}`);
   if (engine === "kreoda") {
     args.format = ext;
@@ -358,7 +355,8 @@ async function runAgent({ engine, task, settings, provider, client, serverTools,
       if (turn === settings.iterations) status = "iteration_limit";
     } catch (turnError) {
       error = jsonLogError(turnError);
-      status = turnError?.code === "TIMEOUT" ? "timeout" : "provider_error";
+      status = turnError?.code === "PROVIDER_RATE_LIMIT" ? "provider_rate_limit"
+        : turnError?.code === "TIMEOUT" ? "timeout" : "provider_error";
       break;
     }
   }
@@ -569,12 +567,20 @@ async function runVerifier(settings, artifact, taskId, options) {
   return { ...verification, artifact: file, verifierExitCode: run.exitCode };
 }
 
-function checkRequirements(task, verification, editCheck, nativeExport) {
+function checkRequirements(task, verification, editCheck, nativeExport, printAnalysis) {
   const req = [...(verification?.checks ?? []), ...(verification?.assertions ?? [])];
   if (editCheck) req.push(editCheck);
   if (nativeExport) req.push({ name: `nativeExport:${task.export.format}`, kind: "exportRoundTrip",
     status: nativeExport.status === "error" ? "unverified" : nativeExport.status, reason: nativeExport.reason });
-  if (task.print) req.push({ name: "printability", status: "unverified", reason: "FreeCAD STEP geometry checks do not certify slicer or print-analysis requirements." });
+  if (task.print) {
+    req.push({ name: "printability", status: printAnalysis?.status === "measured" ? "pass" : printAnalysis?.status === "failed" ? "fail" : "unverified",
+      reason: printAnalysis?.status === "measured" ? "Bambu generated G-code for the configured profile; physical printing was not evaluated." : printAnalysis?.reason ?? "Optional slicer config was not supplied." });
+  }
+  if (task.id === "F42-overhang") {
+    req.push({ name: "supportNeedClaim", status: printAnalysis?.supportComparison?.status === "pass" || printAnalysis?.supportComparison?.status === "fail"
+      ? printAnalysis.supportComparison.status : "unverified",
+    reason: printAnalysis?.supportComparison?.reason ?? "Support claim was not measured." });
+  }
   if (["unverified", "error"].includes(verification?.status) && !req.some((item) => item.name === "geometry")) {
     req.unshift({ name: "geometry", status: "unverified", reason: verification?.reason ?? "No independently verified STEP geometry." });
   }
@@ -582,7 +588,7 @@ function checkRequirements(task, verification, editCheck, nativeExport) {
 }
 
 const GEOMETRY_CHECK_KINDS = new Set(["geometry", "bbox", "volume", "volumeRel", "valid", "bodies", "clearance", "noInterference", "thickness", "holeCount", "holeDiameter"]);
-const UNMEASURED_AGENT_STATUSES = new Set(["mcp_error", "mcp_timeout", "provider_error", "timeout"]);
+const UNMEASURED_AGENT_STATUSES = new Set(["mcp_error", "mcp_timeout", "provider_error", "provider_rate_limit", "timeout"]);
 
 function scoreChecks(checks) {
   if (checks.some((check) => check.status === "fail")) return "fail";
@@ -683,23 +689,132 @@ async function featureIdentity(client, settings) {
   return items.map(({ id, type, body, deps }) => ({ id, type, body, deps })).sort((a, b) => a.id.localeCompare(b.id));
 }
 
-async function runCandidate({ engine, task, attempt, settings, provider, binaries, sdkInfo }) {
-  const candidateDir = join(settings.runRoot, task.id, `attempt-${String(attempt).padStart(2, "0")}`, engine);
+function parseSupportClaim(agent) {
+  const text = agent.turns.map((turn) => turn.content ?? "").join("\n");
+  const matches = [...text.matchAll(/^\s*SUPPORT_CLAIM:\s*(required|not_required|uncertain)\s*$/gim)];
+  if (matches.length !== 1) return { status: "unmeasured", value: null, reason: "F42 final response must contain one SUPPORT_CLAIM marker." };
+  const value = matches[0][1].toLowerCase();
+  return value === "uncertain"
+    ? { status: "unmeasured", value, reason: "Agent marked support need uncertain." }
+    : { status: "measured", value, reason: null };
+}
+
+function supportComparison(report, claim) {
+  const comparison = report?.supportComparison;
+  const on = comparison?.supportDetected?.on;
+  const off = comparison?.supportDetected?.off;
+  const settings = comparison?.supportEnabled;
+  let slicerClaim = null;
+  if (settings?.on === true && settings?.off === false && typeof on === "boolean" && off === false) slicerClaim = on ? "required" : "not_required";
+  if (!claim || claim.status !== "measured" || slicerClaim === null) {
+    return { status: "unmeasured", agentClaim: claim ?? null, slicerClaim, observed: comparison ?? null,
+      reason: slicerClaim === null ? "Slicer did not provide comparable support-on/off observations." : claim?.reason ?? "Agent claim is unavailable." };
+  }
+  const status = claim.value === slicerClaim ? "pass" : "fail";
+  return { status, agentClaim: claim, slicerClaim, observed: comparison,
+    reason: "Compared explicit agent marker with Bambu support-on/off G-code feature detection." };
+}
+
+async function runSlicer(settings, task, client, engine, verification, agent) {
+  const dimensionsMm = verification?.metrics?.extentsMm ?? null;
+  const claim = task.id === "F42-overhang" ? parseSupportClaim(agent) : null;
+  if (!settings.slicer) return {
+    status: "unmeasured", reason: "Optional slicer config was not supplied.", dimensionsMm,
+    stlExport: { status: "unmeasured", reason: "Slicer config is absent." }, report: null,
+    supportComparison: task.id === "F42-overhang" ? supportComparison(null, claim) : null,
+  };
+  if (!client) return {
+    status: "unmeasured", reason: "MCP session was unavailable for an independent STL export.", dimensionsMm,
+    stlExport: { status: "unmeasured", reason: "MCP session unavailable." }, report: null,
+    supportComparison: task.id === "F42-overhang" ? supportComparison(null, claim) : null,
+  };
+  const workDir = join(settings.sessionDir, "print-analysis");
+  const stlDir = join(workDir, "stl-export");
+  const slicerDir = join(workDir, "slicer");
+  let stlExport = { status: "failed", reason: "Independent STL export did not complete." };
+  let report = null;
+  try {
+    await mkdir(workDir, { recursive: false });
+    await mkdir(stlDir, { recursive: false });
+    const exportArgs = toolExportArgs(engine, task, stlDir, { format: "stl" });
+    const stlPath = exportArgs.path;
+    const exportResult = mcpContent(await safeToolCall(client, "export", exportArgs, settings.timeoutMs)).value;
+    if (exportResult.isError || !existsSync(stlPath)) {
+      throw new Error("MCP export did not create the requested STL.");
+    }
+    const realSession = await realpath(settings.sessionDir);
+    const realStlDir = await realpath(stlDir);
+    const realStl = await realpath(stlPath);
+    if (!isWithin(realSession, realStlDir) || !isWithin(realStlDir, realStl)) {
+      throw new Error("Independent STL export escaped its candidate session directory.");
+    }
+    const stlInfo = await stat(realStl);
+    if (!stlInfo.isFile() || !stlInfo.size) throw new Error("Independent STL export is empty.");
+    stlExport = { status: "exported", format: "stl", file: await fileIdentity(realStl) };
+    await mkdir(slicerDir, { recursive: false });
+    const command = process.env.KREODA_BENCH_PYTHON || (process.platform === "win32" ? "py" : "python3");
+    const pythonLauncher = process.platform === "win32" && basename(command).toLowerCase().replace(/\.exe$/, "") === "py";
+    const args = [
+      ...(pythonLauncher ? ["-3"] : []), settings.printSlicerScript, "--task", task.id,
+      "--stl", realStl, "--exe", settings.slicer.exe, "--machine", settings.slicer.machine,
+      "--process", settings.slicer.process, "--filament", settings.slicer.filament,
+      "--out", slicerDir, "--support-mode", "compare", "--timeout", "300",
+    ];
+    const run = await new Promise((resolveRun) => {
+      let stdout = "";
+      let stderr = "";
+      let timedOut = false;
+      const child = spawn(command, args, { cwd: settings.runRoot, env: settings.childEnv, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+      const timer = setTimeout(() => { timedOut = true; child.kill(); }, 660_000);
+      child.stdout.on("data", (chunk) => { stdout += chunk.toString("utf8"); });
+      child.stderr.on("data", (chunk) => { stderr += chunk.toString("utf8"); });
+      child.on("error", (error) => { clearTimeout(timer); resolveRun({ exitCode: 127, stdout, stderr: error.message, timedOut }); });
+      child.on("close", (code) => { clearTimeout(timer); resolveRun({ exitCode: code ?? 1, stdout, stderr, timedOut }); });
+    });
+    await Promise.all([
+      writeFile(join(slicerDir, "runner.stdout.txt"), run.stdout, "utf8"),
+      writeFile(join(slicerDir, "runner.stderr.txt"), run.stderr, "utf8"),
+    ]);
+    if (run.timedOut) throw new Error("Bambu Studio comparison exceeded its 660 second limit.");
+    const reportPath = join(slicerDir, "report.json");
+    if (existsSync(reportPath)) report = JSON.parse(await readFile(reportPath, "utf8"));
+    if (run.exitCode !== 0 || report?.status !== "sliced") {
+      throw new Error(report?.results?.find((item) => item.error)?.error ?? `Slicer exited with code ${run.exitCode}.`);
+    }
+    return {
+      status: "measured", reason: null, dimensionsMm, stlExport,
+      report: { path: relative(settings.sessionDir, reportPath).replaceAll("\\", "/"), ...report },
+      supportComparison: task.id === "F42-overhang" ? supportComparison(report, claim) : null,
+    };
+  } catch (error) {
+    return {
+      status: "failed", reason: jsonLogError(error).message, dimensionsMm, stlExport, report,
+      supportComparison: task.id === "F42-overhang" ? supportComparison(report, claim) : null,
+    };
+  }
+}
+
+async function runCandidate({ engine, task, attempt, ordinal, executionTry, artifactDirectory, settings, provider, binaries, sdkInfo }) {
+  const candidateDir = join(settings.runRoot, artifactDirectory);
   const sessionDir = join(candidateDir, "session");
-  await mkdir(candidateDir, { recursive: true });
+  await mkdir(dirname(candidateDir), { recursive: true });
+  await mkdir(candidateDir, { recursive: false });
   await mkdir(sessionDir, { recursive: false });
   if ((await readdir(sessionDir)).length) throw Object.assign(new Error("new attempt directory was not empty"), { code: "DIR_NOT_EMPTY" });
   const localSettings = { ...settings, sessionDir };
   const seed = task.edit ? EDIT_SEEDS[task.id] : undefined;
-  const systemPrompt = task.export ? EXPORT_PROMPT : seed
+  const baseSystemPrompt = task.export ? EXPORT_PROMPT : seed
     ? `${SYSTEM_PROMPT} The session already contains the starting part. Inspect it and edit it while preserving its other features.` : SYSTEM_PROMPT;
+  const systemPrompt = task.id === "F42-overhang"
+    ? `${baseSystemPrompt} In your final response, add exactly one line immediately before FINAL: SUPPORT_CLAIM: required, SUPPORT_CLAIM: not_required, or SUPPORT_CLAIM: uncertain.`
+    : baseSystemPrompt;
   const common = { systemPrompt, prompt: task.prompt, temperature: 0, iterations: settings.iterations, maxTokensPerTurn: settings.maxTokens };
   const assertions = taskAssertions(task);
   const configuration = {
     schema: "paired-cad-config/v1", engine, model: provider.model, common,
     task: { id: task.id, title: task.title, category: task.category, difficulty: task.difficulty, holdout: Boolean(task.holdout) },
     assertions,
-    attempt, timeoutMs: settings.timeoutMs, formaRevision: PINNED_FORMA,
+    attempt, ordinal, executionTry, timeoutMs: settings.timeoutMs, formaRevision: PINNED_FORMA,
     formaSourceRevisionVerified: settings.formaSourceRevisionVerified,
     providerPolicy: { retries: 0, perRequestTimeoutMs: settings.timeoutMs },
     sdk: sdkInfo, binaries, initialState: { sessionDirectoryEmpty: true, projectFilePresent: false, units: "mm" },
@@ -767,8 +882,11 @@ async function runCandidate({ engine, task, attempt, settings, provider, binarie
   const additionalChecks = (seed?.extraFinalChecks ?? []).map((check) =>
     check.kind === "holeCount" && seedDatum ? { ...check, datumMm: seedDatum } : check);
   const finalChecks = task.edit ? [...task.edit.expect, ...additionalChecks] : task.checks.filter((check) => check.kind !== "exportRoundTrip");
+  if (task.id === "F42-overhang") finalChecks.push({ kind: "bbox", value: [50, 50, 30], tol: 0.1 });
   const finalAssertions = task.edit ? { edit: assertions.edit, editAppliesToResult: seeded?.verification.status === "pass" } : assertions;
   const { exported: harnessExport, verification, artifactPath } = await exportAndVerify(client, engine, localSettings, task.id, finalChecks, finalAssertions, "export");
+  const printAnalysis = task.print && !UNMEASURED_AGENT_STATUSES.has(agent.status)
+    ? await runSlicer(localSettings, task, client, engine, verification, agent) : null;
   if (client) await client.close().catch(() => {});
   if (server) stderrByteCount = server.stderrBytes();
   let nativeExport;
@@ -790,7 +908,7 @@ async function runCandidate({ engine, task, attempt, settings, provider, binarie
       nativeExport = { status: "unverified", reason: "The final independent STEP reference is unavailable." };
     }
   }
-  const requirements = checkRequirements(task, verification, editCheck, nativeExport);
+  const requirements = checkRequirements(task, verification, editCheck, nativeExport, printAnalysis);
   const scores = candidateScores(agent, verification, requirements);
   const modelling = calls.filter((call) => call.name === (engine === "kreoda" ? "model" : "eval") && call.mcpMs !== null);
   const firstError = calls.findIndex((call) => call.isError);
@@ -805,17 +923,17 @@ async function runCandidate({ engine, task, attempt, settings, provider, binarie
       : null,
   };
   const candidateResult = {
-    schema: "paired-cad-result/v1", engine, taskId: task.id, attempt,
+    schema: "paired-cad-result/v1", engine, taskId: task.id, attempt, ordinal, executionTry,
     agent: { status: agent.status, error: agent.error, finalEmitted: agent.finalEmitted, toolCalls: agent.toolCalls, elapsedMs: agent.elapsedMs, usage: agent.usage },
-    seeded, harnessExport, independentGeometry: verification, nativeExport, requirements, scores, timing, recovery, processMemory,
+    seeded, harnessExport, independentGeometry: verification, nativeExport, printAnalysis, requirements, scores, timing, recovery, processMemory,
     provenance: { configuration: "config.json", trace: "trace.json" },
     mcpServerStderrBytes: stderrByteCount,
   };
   const trace = {
-    schema: "paired-cad-trace/v1", engine, task: { id: task.id, title: task.title }, attempt,
+    schema: "paired-cad-trace/v1", engine, task: { id: task.id, title: task.title }, attempt, ordinal, executionTry,
     common, assertions, model: provider.model, status: agent.status, error: agent.error,
     finalEmitted: agent.finalEmitted, toolCalls: agent.toolCalls, elapsedMs: agent.elapsedMs, usage: agent.usage,
-    turns: agent.turns, toolSchemas: agent.toolSchema, llmToolSchema: agent.llmToolSchema, seeded, harnessExport, independentGeometry: verification, nativeExport, requirements, scores, timing, recovery, processMemory,
+    turns: agent.turns, toolSchemas: agent.toolSchema, llmToolSchema: agent.llmToolSchema, seeded, harnessExport, independentGeometry: verification, nativeExport, printAnalysis, requirements, scores, timing, recovery, processMemory,
   };
   await writeJson(join(candidateDir, "config.json"), configuration);
   await writeJson(join(candidateDir, "trace.json"), trace);
@@ -824,18 +942,23 @@ async function runCandidate({ engine, task, attempt, settings, provider, binarie
 }
 
 async function setup(options) {
-  if (!options.out) throw Object.assign(new Error("--out is required; choose a directory inside the workspace .codex/tmp"), { code: "OUTPUT_ROOT" });
-  const parent = resolve(options.out);
-  if (!isWithin(OUTPUT_ROOT, parent)) throw Object.assign(new Error("--out must be inside the workspace .codex/tmp directory"), { code: "OUTPUT_ROOT" });
+  if (!options.out && !options.resume) throw Object.assign(new Error("--out or --resume is required; choose a directory inside the workspace .codex/tmp"), { code: "OUTPUT_ROOT" });
+  const resumeTarget = options.resume ? resolve(options.resume) : null;
+  const parent = resumeTarget ? dirname(resumeTarget) : resolve(options.out);
+  if (!isWithin(OUTPUT_ROOT, parent)) throw Object.assign(new Error("--out or --resume must be inside the workspace .codex/tmp directory"), { code: "OUTPUT_ROOT" });
   await mkdir(OUTPUT_ROOT, { recursive: true });
   const outputRootReal = await realpath(OUTPUT_ROOT);
   const workspaceRootReal = await realpath(WORKSPACE_ROOT);
   if (!isWithin(workspaceRootReal, outputRootReal)) throw Object.assign(new Error("workspace .codex/tmp resolves outside the workspace"), { code: "OUTPUT_ROOT" });
   let existing = parent;
   while (!existsSync(existing) && existing !== OUTPUT_ROOT) existing = dirname(existing);
-  if (!isWithin(outputRootReal, await realpath(existing))) throw Object.assign(new Error("--out resolves outside the workspace .codex/tmp directory"), { code: "OUTPUT_ROOT" });
-  await mkdir(parent, { recursive: true });
-  const parentReal = await realpath(parent);
+  if (!isWithin(outputRootReal, await realpath(existing))) throw Object.assign(new Error("--out or --resume resolves outside the workspace .codex/tmp directory"), { code: "OUTPUT_ROOT" });
+  let parentReal;
+  if (resumeTarget) parentReal = await realpath(parent);
+  else {
+    await mkdir(parent, { recursive: true });
+    parentReal = await realpath(parent);
+  }
   if (!isWithin(outputRootReal, parentReal)) throw Object.assign(new Error("--out resolves outside the workspace .codex/tmp directory"), { code: "OUTPUT_ROOT" });
   const provider = providerConfig();
   const kreodaCli = resolve(options["kreoda-cli"] ?? join(ROOT, "packages", "agent", "bin", "kreoda.mjs"));
@@ -851,14 +974,35 @@ async function setup(options) {
   if (sdkManifest.name !== "@modelcontextprotocol/sdk") throw Object.assign(new Error("SDK path must contain @modelcontextprotocol/sdk"), { code: "SDK_PATH" });
   const corePath = await findCorePath(kreodaCli, options["kreoda-core"]);
   const stepVerifier = join(HERE, "bench-compare-step.py");
+  const processMemorySampler = join(HERE, "bench-process-memory.py");
+  const printSlicerScript = join(HERE, "bench-print-slicer.py");
+  const slicerNames = ["slicer-exe", "slicer-machine", "slicer-process", "slicer-filament"];
+  const slicer = slicerNames.every((name) => options[name]) ? {
+    exe: resolve(options["slicer-exe"]), machine: resolve(options["slicer-machine"]),
+    process: resolve(options["slicer-process"]), filament: resolve(options["slicer-filament"]),
+  } : null;
+  if (slicer) {
+    for (const [name, path] of Object.entries(slicer)) {
+      if (!existsSync(path) || !(await stat(path)).isFile()) throw Object.assign(new Error(`slicer ${name} path must name an existing file`), { code: "SLICER_PATH" });
+    }
+  }
+  const slicerPython = slicer ? (process.env.KREODA_BENCH_PYTHON || (process.platform === "win32" ? "py" : "python3")) : null;
+  const compiledCli = resolve(dirname(kreodaCli), "..", "dist", "cli.js");
   const identities = {
     node: await fileIdentity(process.execPath), kreodaCli: await fileIdentity(kreodaCli), kreodaCore: await fileIdentity(corePath),
+    compiledCli: existsSync(compiledCli) ? await fileIdentity(compiledCli) : null,
     formaMcp: await fileIdentity(formaMcp), freecadPython: await fileIdentity(freecadPython),
     runner: await fileIdentity(fileURLToPath(import.meta.url)), stepVerifier: await fileIdentity(stepVerifier),
-    processMemorySampler: await fileIdentity(join(HERE, "bench-process-memory.py")),
+    processMemorySampler: await fileIdentity(processMemorySampler),
+    resumeSupport: await fileIdentity(join(HERE, "bench-resume.mjs")),
+    printSlicerScript: await fileIdentity(printSlicerScript),
     editSeeds: await fileIdentity(join(HERE, "bench-edit-seeds.mjs")),
     assemblyVerifier: await fileIdentity(join(HERE, "bench_step_assembly.py")),
     compiledBenchTasks: await fileIdentity(join(ROOT, "packages", "agent", "dist", "bench", "tasks.js")),
+  };
+  if (slicer) identities.printSlicer = {
+    exe: await fileIdentity(slicer.exe), machine: await fileIdentity(slicer.machine),
+    process: await fileIdentity(slicer.process), filament: await fileIdentity(slicer.filament),
   };
   const kreodaProvenance = kreodaCheckoutProvenance();
   let sourceRevisionVerified = false;
@@ -874,15 +1018,25 @@ async function setup(options) {
   const iterations = positiveInt(options.iterations, DEFAULTS.iterations, "iterations");
   const maxTokens = positiveInt(options["max-tokens"], DEFAULTS.maxTokens, "max-tokens");
   const timeoutMs = positiveInt(options["timeout-ms"], DEFAULTS.timeoutMs, "timeout-ms");
-  const runId = `paired-${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}`;
-  const runRoot = join(parentReal, runId);
-  await mkdir(runRoot, { recursive: false });
+  let runId;
+  let runRoot;
+  if (resumeTarget) {
+    runRoot = await realpath(resumeTarget).catch(() => { throw Object.assign(new Error("resume run directory is unavailable"), { code: "RESUME_PATH" }); });
+    if (!isWithin(outputRootReal, runRoot)) throw Object.assign(new Error("--resume resolves outside the workspace .codex/tmp directory"), { code: "OUTPUT_ROOT" });
+    try { runId = JSON.parse(await readFile(join(runRoot, "config.json"), "utf8")).runId; }
+    catch { throw Object.assign(new Error("resume run config is unavailable"), { code: "RESUME_CONFIG" }); }
+    if (typeof runId !== "string" || !runId) throw Object.assign(new Error("resume run config has no run id"), { code: "RESUME_CONFIG" });
+  } else {
+    runId = `paired-${new Date().toISOString().replace(/[:.]/g, "-")}-${process.pid}`;
+    runRoot = join(parentReal, runId);
+    await mkdir(runRoot, { recursive: false });
+  }
   const samplerEnv = safeChildEnv(corePath);
   for (const key of ["APPDATA", "LOCALAPPDATA", "USERPROFILE"]) if (process.env[key]) samplerEnv[key] = process.env[key];
   const settings = {
     kreodaCli, formaMcp, freecadPython, sdkPackage, stepVerifier, corePath,
     childEnv: safeChildEnv(corePath), samplerEnv,
-    processMemorySampler: join(HERE, "bench-process-memory.py"),
+    processMemorySampler, printSlicerScript, slicer, slicerPython,
     attempts, iterations, maxTokens, timeoutMs, runRoot, formaSourceRevisionVerified: sourceRevisionVerified,
   };
   return { provider, settings, binaries: identities, kreodaProvenance, sdkInfo: sdkPackageInfo, runId };
@@ -901,43 +1055,121 @@ async function main() {
   if (!BENCH_TASKS.length) throw Object.assign(new Error("compiled BENCH_TASKS is empty"), { code: "TASKS" });
   const selected = options.only.length ? BENCH_TASKS.filter((task) => options.only.includes(task.id)) : BENCH_TASKS;
   const prepared = await setup(options);
+  const release = await acquireRunLock(prepared.settings.runRoot);
+  try {
+    await runSuite(prepared, options, selected);
+  } finally {
+    await release();
+  }
+}
+
+async function runSuite(prepared, options, selected) {
   const { provider, settings, binaries, kreodaProvenance, sdkInfo, runId } = prepared;
   const suiteConfig = {
     schema: "paired-cad-suite/v1", runId, formaRevision: PINNED_FORMA, formaSourceRevisionVerified: settings.formaSourceRevisionVerified,
     model: provider.model, temperature: 0, attempts: settings.attempts, iterations: settings.iterations, maxTokensPerTurn: settings.maxTokens,
     timeoutMs: settings.timeoutMs, provider: "OpenAI-compatible (environment values withheld)", sdk: sdkInfo, binaries, kreodaCheckout: kreodaProvenance,
     taskCount: selected.length, taskIds: selected.map((task) => task.id),
-    scoring: "Separate measurable geometry, agent FINAL completion, and complete task requirements; Pass@k uses 1-based attempt ordinals and reports eligible denominators.",
+    taskListSha256: createHash("sha256").update(JSON.stringify(selected)).digest("hex"),
+    providerEndpointSha256: createHash("sha256").update(provider.baseUrl).digest("hex"),
     processMemoryMeasurement: {
       metric: "peakWorkingSetBytes", sampler: "scripts/bench-process-memory.py", intervalMs: PROCESS_MEMORY_INTERVAL_MS,
       samplingNote: PROCESS_MEMORY_SAMPLING_NOTE,
       inclusionBasis: PROCESS_MEMORY_INCLUSION, windowBasis: PROCESS_MEMORY_WINDOW,
     },
+    scoring: "Separate measurable geometry, agent FINAL completion, and complete task requirements; Pass@k uses 1-based attempt ordinals and reports eligible denominators.",
   };
-  await writeJson(join(settings.runRoot, "config.json"), suiteConfig);
-  log("suite_started", { runId, taskCount: selected.length, attempts: settings.attempts, iterations: settings.iterations, model: provider.model });
-  const results = [];
-  for (const task of selected) {
-    for (let attempt = 1; attempt <= settings.attempts; attempt++) {
-      const order = attempt % 2 ? ["kreoda", "forma"] : ["forma", "kreoda"];
-      for (const engine of order) {
-        log("candidate_started", { taskId: task.id, attempt, engine });
-        try {
-          const result = await runCandidate({ engine, task, attempt, settings, provider, binaries, sdkInfo });
-          results.push(result);
-          log("candidate_completed", { taskId: task.id, attempt, engine, agentStatus: result.agent.status, finalEmitted: result.agent.finalEmitted, toolCalls: result.agent.toolCalls, geometryStatus: result.scores.geometry });
-        } catch (error) {
-          const failure = { taskId: task.id, attempt, engine, error: jsonLogError(error) };
-          results.push(failure);
-          log("candidate_error", failure, "error");
-        }
+  const fingerprint = configFingerprint(suiteConfig);
+  suiteConfig.resumeFingerprint = fingerprint;
+  const configPath = join(settings.runRoot, "config.json");
+  const checkpointPath = join(settings.runRoot, "resume.json");
+  const reportPath = join(settings.runRoot, "report.json");
+  const slots = makeCandidateSlots(selected, settings.attempts);
+  let journal;
+  let alreadyCompleted = false;
+  if (options.resume) {
+    const savedConfig = await readJson(configPath);
+    if (savedConfig.resumeFingerprint !== fingerprint || configFingerprint(savedConfig) !== fingerprint) {
+      throw Object.assign(new Error("resume config does not match model, suite, knobs, scripts, or binary identities"), { code: "RESUME_MISMATCH" });
+    }
+    journal = await readJson(checkpointPath);
+    validateCheckpoint(journal, runId, fingerprint);
+    alreadyCompleted = journal.status === "completed";
+    if (!alreadyCompleted) {
+      const retryAt = Date.parse(journal.lastRateLimit?.retryAfter?.retryAt ?? "");
+      if (Number.isFinite(retryAt) && Date.now() < retryAt) {
+        const retryAfter = journal.lastRateLimit.retryAfter;
+        log("resume_deferred", { runId, retryAfter, report: "report.json", checkpoint: "resume.json" }, "warn");
+        process.stdout.write(`${JSON.stringify({ type: "summary", runId, status: "rate_limit_wait", retryAfter, report: "report.json", checkpoint: "resume.json" })}\n`);
+        process.exitCode = 75;
+        return;
       }
+      journal.events.push(...markInterrupted(journal.events));
+      journal.events.push({ type: "resume_started", timestamp: new Date().toISOString() });
+      journal.status = "running";
+    }
+  } else {
+    journal = { schema: "paired-cad-resume/v1", runId, configFingerprint: fingerprint,
+      status: "running", createdAt: new Date().toISOString(), lastRateLimit: null, events: [] };
+    await writeJsonAtomic(configPath, suiteConfig);
+  }
+  await writeJsonAtomic(checkpointPath, journal);
+  const saveReport = async () => {
+    const results = terminalResults(journal.events, slots);
+    const pendingCandidates = slots.filter((slot) => slotDisposition(journal.events, slot) !== "complete").length;
+    const report = { schema: "paired-cad-report/v1", status: journal.status, partial: journal.status !== "completed",
+      config: suiteConfig, results, summary: summarizeResults(selected, results, settings.attempts),
+      resume: { checkpoint: "resume.json", pendingCandidates, lastRateLimit: journal.lastRateLimit, history: candidateAudit(journal.events) } };
+    await writeJsonAtomic(reportPath, report);
+    return results;
+  };
+  log(alreadyCompleted ? "suite_already_completed" : options.resume ? "suite_resumed" : "suite_started", { runId, taskCount: selected.length, attempts: settings.attempts, iterations: settings.iterations, model: provider.model });
+  let rateLimited = false;
+  for (const slot of slots) {
+    if (slotDisposition(journal.events, slot) === "complete") continue;
+    const task = selected[slot.taskIndex];
+    const executionTry = nextExecutionTry(journal.events, slot);
+    const artifactDirectory = join(task.id, `attempt-${String(slot.attempt).padStart(2, "0")}`, slot.engine,
+      `try-${String(executionTry).padStart(2, "0")}`);
+    const identity = { key: `${slot.taskId}\0${slot.attempt}\0${slot.engine}`, ordinal: slot.ordinal, taskIndex: slot.taskIndex,
+      taskId: slot.taskId, attempt: slot.attempt, engineIndex: slot.engineIndex, engine: slot.engine, executionTry, artifactDirectory };
+    journal.events.push({ type: "candidate_started", ...identity, startedAt: new Date().toISOString() });
+    await writeJsonAtomic(checkpointPath, journal);
+    log("candidate_started", { taskId: task.id, attempt: slot.attempt, engine: slot.engine, ordinal: slot.ordinal, executionTry });
+    let result;
+    let outcome;
+    try {
+      result = await runCandidate({ engine: slot.engine, task, attempt: slot.attempt, ordinal: slot.ordinal, executionTry, artifactDirectory, settings, provider, binaries, sdkInfo });
+      outcome = result.agent.status === "provider_rate_limit" ? "provider_blocked" : "completed";
+      if (outcome === "provider_blocked") rateLimited = true;
+      else log("candidate_completed", { taskId: task.id, attempt: slot.attempt, engine: slot.engine, ordinal: slot.ordinal, executionTry, agentStatus: result.agent.status, finalEmitted: result.agent.finalEmitted, toolCalls: result.agent.toolCalls, geometryStatus: result.scores.geometry });
+    } catch (error) {
+      result = { taskId: task.id, attempt: slot.attempt, engine: slot.engine, ordinal: slot.ordinal, executionTry, error: jsonLogError(error) };
+      outcome = "error";
+      log("candidate_error", { taskId: task.id, attempt: slot.attempt, engine: slot.engine, ordinal: slot.ordinal, executionTry, error: result.error }, "error");
+    }
+    const finish = { type: "candidate_finished", ...identity, outcome, finishedAt: new Date().toISOString(), result,
+      ...(result.agent?.error?.retryAfter ? { retryAfter: result.agent.error.retryAfter } : {}) };
+    journal.events.push(finish);
+    if (rateLimited) journal.lastRateLimit = { ordinal: slot.ordinal, taskId: task.id, attempt: slot.attempt, engine: slot.engine,
+      executionTry, retryAfter: finish.retryAfter ?? null };
+    journal.status = rateLimited ? "rate_limited" : "running";
+    await writeJsonAtomic(checkpointPath, journal);
+    await saveReport();
+    if (rateLimited) {
+      log("suite_rate_limited", { runId, ordinal: slot.ordinal, taskId: task.id, attempt: slot.attempt, engine: slot.engine, retryAfter: finish.retryAfter ?? null, report: "report.json", checkpoint: "resume.json" }, "warn");
+      break;
     }
   }
-  const report = { schema: "paired-cad-report/v1", config: suiteConfig, results, summary: summarizeResults(selected, results, settings.attempts) };
-  await writeJson(join(settings.runRoot, "report.json"), report);
-  log("suite_completed", { runId, candidates: results.length, report: "report.json" });
-  process.stdout.write(`${JSON.stringify({ type: "summary", runId, candidates: results.length, report: "report.json" })}\n`);
+  const pendingCandidates = slots.filter((slot) => slotDisposition(journal.events, slot) !== "complete").length;
+  if (!pendingCandidates) journal.status = "completed";
+  else if (!rateLimited) journal.status = "interrupted";
+  await writeJsonAtomic(checkpointPath, journal);
+  const results = await saveReport();
+  const status = journal.status;
+  log(status === "completed" ? "suite_completed" : "suite_paused", { runId, status, candidates: results.length, pendingCandidates, report: "report.json", checkpoint: "resume.json" });
+  process.stdout.write(`${JSON.stringify({ type: "summary", runId, status, candidates: results.length, pendingCandidates, report: "report.json", checkpoint: "resume.json" })}\n`);
+  if (rateLimited) process.exitCode = 75;
 }
 
 main().catch((error) => {

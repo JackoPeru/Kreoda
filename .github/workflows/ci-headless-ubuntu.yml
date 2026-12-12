@@ -131,6 +131,9 @@ jobs:
             KREODA_CORE="$GITHUB_WORKSPACE/native/kreoda-core/build/kreoda-core" \
             pnpm --filter @kreoda/agent test 2>&1 | tee artifacts/headless-ci/agent-test.log
 
+      - name: Benchmark checkpoint and lock regression
+        run: node --test scripts/bench-resume.test.mjs
+
       - name: Kernel holdout benchmark with compiled core
         run: |
           set -o pipefail
