@@ -2,6 +2,7 @@
 export const TOKENIZER_ID = "kreoda-proxy-v1 (UTF-8 bytes + identifier/punctuation split; not a BPE model tokenizer)";
 
 export const CORE_SPEC = `KREODA MODELING LANGUAGE 1 (KML)
+MCP model analyze:true returns per-body B-Rep bboxMm=[minX,minY,minZ,maxX,maxY,maxZ] and dimensionsMm=[X,Y,Z] in mm.
 Units are mm; numbers accept mm cm m in deg rad. Bare numbers use the document unit (default mm).
 Assignment:  body = box(w,d,h) |> fillet(edges.vertical, r=2) |> shell(t=2, open=faces.top) |> holes(d=4, at=[(-40,-20),(40,20)])
 Pipeline operations create parametric B-Rep features in the authoritative OCCT core; each keeps history.

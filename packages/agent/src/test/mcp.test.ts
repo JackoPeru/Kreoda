@@ -62,6 +62,11 @@ test("MCP stdio exposes 5 tools under the token target and runs a model", async 
     const body = JSON.parse(model.result.content[0].text);
     assert.equal(body.ok, true);
     assert.equal(body.committed, true);
+    assert.equal(body.analysis.bodies.length, 1);
+    assert.deepEqual(body.analysis.bodies[0].bboxMm, [0, 0, 0, 20, 30, 40]);
+    assert.deepEqual(body.analysis.bodies[0].dimensionsMm, [20, 30, 40]);
+    assert.equal(body.analysis.bodies[0].valid, true);
+    assert.equal(body.analysis.bodies[0].volume, 24000);
     const inspect = await rpc(proc, lines, {
       jsonrpc: "2.0", id: 5, method: "tools/call",
       params: { name: "inspect", arguments: { method: "volume" } },

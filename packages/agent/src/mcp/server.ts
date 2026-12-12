@@ -181,7 +181,20 @@ export class McpServer {
     let analysis: unknown = undefined;
     if (args["analyze"] === true && report.committed) {
       const v = await this.workspace.validate({ includeThickness: true });
-      analysis = { ok: v.ok, findings: v.findings.slice(0, 20), bodies: v.bodies.map((b) => ({ id: b.featureId, volume: b.volumeMm3, valid: b.brepValid, thickness: b.minimumThicknessMm })) };
+      analysis = {
+        ok: v.ok,
+        findings: v.findings.slice(0, 20),
+        bodies: v.bodies.map((b) => ({
+          id: b.featureId,
+          volume: b.volumeMm3,
+          valid: b.brepValid,
+          ...(b.bboxMm?.length === 6 ? {
+            bboxMm: b.bboxMm,
+            dimensionsMm: [b.bboxMm[3]! - b.bboxMm[0]!, b.bboxMm[4]! - b.bboxMm[1]!, b.bboxMm[5]! - b.bboxMm[2]!],
+          } : {}),
+          thickness: b.minimumThicknessMm,
+        })),
+      };
     }
     return compactModelReport(report, analysis);
   }
