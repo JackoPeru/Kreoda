@@ -20,8 +20,9 @@ Verification commit: `399050c`; earlier implementation commits include
 | FDM checks | `packages/agent/src/quality/print.ts` | implemented |
 | Export verification | `packages/agent/src/quality/export.ts` | implemented |
 | CPU rendering/blueprint | `packages/agent/src/render/` | implemented |
-| Autonomous loop | `packages/agent/src/agent/` | implemented; live run blocked |
-| Benchmark 50 tasks | `packages/agent/src/bench/tasks.ts` | implemented, 50/50 |
+| Autonomous loop | `packages/agent/src/agent/` | four live matched pilot candidates verified |
+| Kernel benchmark | `packages/agent/src/bench/tasks.ts` | 50/50 tasks; 2/2 holdouts |
+| Paired agent benchmark | `scripts/bench-compare-cad.mjs` | runnable with resume, independent verification and slicer integration |
 | Benchmark artifacts | `docs/benchmarks/kernel-2026-12-04/` | raw JSON/Markdown/logs |
 | Agent skill | `docs/skills/kreoda-cad/SKILL.md` | delivered |
 | Agent instructions | `AGENTS.md` | delivered |
@@ -111,6 +112,9 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
 - `gear.kml`: 24-tooth gear, 8 mm bore, STEP 8/8 checks, PNG.
 - MCP raw client: initialize, tools/list (5), spec, model (atomic), inspect
   (volume 24000), transaction status.
+- December 12 portable Windows runtime: evaluated and reopened the enclosure
+  and gear projects, rendered six PNG views and generated an enclosure SVG.
+  FreeCAD 1.1.1 independently reopened both STEP files as valid single solids.
 
 ## 3. Architecture outcome
 
@@ -129,8 +133,11 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
 
 1. **Live agent benchmark**. Flash Next Autonomous completed two matched
    pilot attempts per engine on December 12. The 50-task launch then received
-   HTTP 429 before any candidate made a CAD call. A full-suite autonomous
-   success rate remains unmeasured.
+   HTTP 429 before any candidate made a CAD call. At `4f14a99`, the new full
+   run paused on HTTP 429 before the first candidate and preserved all 300
+   candidates for resume. Cooldown retries reached the same provider limit.
+   Full-suite Pass@1 and Pass@3 remain unmeasured.
+   [Raw pilot results](benchmarks/paired-pilot-2026-12-12.json)
 2. **Ubuntu Server**: Ubuntu 24.04 CI passed the no-display OCCT and Agent
    tests, kernel holdouts and the relocated x64 package.
    [Workflow and artifact](https://github.com/JackoPeru/Kreoda/actions/runs/48871077937)
@@ -151,7 +158,11 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
    native surface commands. Surface loft, sweep, offset, trim and extend have a
    dedicated KML end-to-end test; extrude/thicken has its own; sew is covered in open and solid modes.
 7. **Forma head-to-head**: the real-model pilot and scripted harness runs have
-   independent geometry results. A matched full-suite run is still open.
+   independent geometry results. A scripted HTTP 429 test resumed against both
+   real engines and verified both solids. Bambu Studio sliced both engines'
+   F41 and F42 results with support disabled and enabled, yielding eight G-code
+   files. The F42 claims matched the slicer observations. The comparative F41
+   wall thickness check and the complete matched autonomous run remain open.
    [Comparative report](kreoda-vs-forma.md)
 8. **Hardware**: hidden Windows Desktop E2E passed. The headset was unavailable
    to ADB during the follow-up.

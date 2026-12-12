@@ -103,7 +103,7 @@ A claim is listed as PASS only with a command/run in this session.
 
 | # | Gate | Why blocked | Consequence |
 |---|---|---|---|
-| 18 | Live autonomous agent benchmark | Flash Next exercised on a single paired task. Both advertised Flash Next aliases returned HTTP 429 before any tool call on Dec 11 paired retries. | Full suite success rates are unmeasured |
+| 18 | Live autonomous agent benchmark | Four Flash Next Autonomous pilot candidates passed independent geometry verification. The resumable 50-task run at `4f14a99` paused on HTTP 429 before candidate 1, including on cooldown retries. | All 300 candidates remain pending. Full suite success rates are unmeasured. |
 | 19 | Ubuntu Server headless run | Ubuntu 24.04 without display, real OCCT, agent tests, kernel holdouts and portable-package execution | PASS for the tested commits |
 | 20 | External MCP clients | Codex, Claude Code and Hermes Agent each created and inspected a real OCCT solid through their own MCP client | PASS for local client interoperability. Hermes production gateway and voice were outside the client test. |
 | 21 | Live Desktop/Quest co-editing with headless MCP | Authenticated relay shared one real Desktop document with MCP and an independent WebSocket peer | Desktop co-edit verified. Quest execution is open. |
