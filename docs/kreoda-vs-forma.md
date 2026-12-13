@@ -272,8 +272,13 @@ its original geometry scoring.
 The FreeCAD verifier now runs this bore check for M16 and for the 8 mm bore
 in M20. The three archived Forma M20 STEP solids each measured an equivalent
 bore diameter of 15.949 mm across the three sections and failed the check.
-The three Kreoda M20 attempts produced no STEP artifact. Gear module and tooth
-count still require independent measurement. The follow-up measurement report
+The three Kreoda M20 attempts produced no STEP artifact. A supplemental
+mid-height trace sampled the three byte-identical Forma STEP outlines every
+0.1 mm. Each showed 24 radial rises at three thresholds, with measured radii
+from 21.493 to 26.000 mm. Pitch geometry and tooth profile remain open.
+The supplemental trace SHA-256 is
+`44f377f5b019881f5cc1387c283d8ba4ac46abaa7168c037669a5f24d2a472a2`.
+The earlier bore measurement report
 SHA-256 is `943172B6603C6D57DE21EBBDDA2913089FF7D854E446D2A16C363CF7B5B0EE39`.
 Replaying the eight stored STEP exports with the updated verifier produced a
 separate version of the 203-candidate report. Geometry Pass@3 was 14/32 for
