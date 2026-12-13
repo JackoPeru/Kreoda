@@ -135,6 +135,13 @@ connection (41), Home (25), display (26) and scene (5) suites. The connection
 tests use the production Unity client, a controlled loopback server and archived
 OCCT mesh data.
 
+The full December 13 EditMode suite passed 340/340 on the APK commit
+`3695c51`. An initial run used a temporary directory that produced an example
+278-character anchor write path and reported 21 storage-related test
+failures. The retry used a shorter temporary directory and exited zero.
+Passing XML SHA-256
+`B6121855B791C56868FF6F11E91B219818A8397EF95E9F7A14A229AD94370C2E`.
+
 Build the managed plugins with `scripts/build-quest-managed.mjs`, then copy
 them into the test project's `Assets/Plugins/Kreoda.Managed`. Point
 `KREODA_DESKTOP_PACKAGE` at a Desktop `package.json` from which Node can resolve
@@ -167,10 +174,8 @@ signature. The 44,407,233-byte APK had SHA-256
    pilot attempts per engine on December 12. The 50-task launch then received
    HTTP 429 before any candidate made a CAD call. At `4f14a99`, the new full
    run paused on HTTP 429 before the first candidate. Subsequent resumes
-   reached 203 of 300 candidates. On December 13 the resumed candidate
-   received HTTP 429 again. Re-scoring the stored responses counted 72
-   confirmed empty scenes as failures. Full-suite Pass@1 and Pass@3 remain
-   open.
+   reached 263 of 300 candidates. On December 13 the resumed candidate
+   received HTTP 429 again. Full-suite Pass@1 and Pass@3 remain open.
    [Raw pilot results](benchmarks/paired-pilot-2026-12-12.json),
    [partial results and method](kreoda-vs-forma.md).
 2. **Ubuntu Server**: Ubuntu 24.04 CI passed the no-display OCCT and Agent

@@ -188,21 +188,34 @@ The separately rescored JSON SHA-256 is
 The next checkpoint retained 203 of 300 candidates, 102 from Kreoda and 101
 from Forma. The December 13 resume reached HTTP 429 again on candidate 204.
 The offline score counted 61 empty Kreoda scenes and 11 empty Forma scenes.
-The following comparisons use only tasks eligible for the metric on both
-engines at this checkpoint.
-
-| Partial result on jointly eligible tasks | Kreoda | Forma |
-| --- | ---: | ---: |
-| Geometry Pass@1 | 9/28 | 8/28 |
-| Geometry Pass@3 | 13/27 | 12/27 |
-| Agent FINAL Pass@1 | 0/34 | 1/34 |
-| Agent FINAL Pass@3 | 1/32 | 11/32 |
-| Full requirements Pass@3 | 12/26 | 10/26 |
-
 The source report SHA-256 is
 `f8d6a0f0c7636c68697e2599a665ab55b55f901dfaadb0c5931f8dbda275b403`.
 The derived report SHA-256 is
 `f3064c0fa6cbfe574250f9d61a090e36b014e3fd35610c07be4a3162454daccc`.
+
+At 11:31 UTC on December 13, the run paused at 263 of 300 candidates.
+These comparisons use only tasks eligible for the metric on both engines
+at that checkpoint.
+
+| Partial result on jointly eligible tasks | Kreoda | Forma |
+| --- | ---: | ---: |
+| Geometry Pass@1 | 10/38 | 12/38 |
+| Geometry Pass@3 | 15/35 | 15/35 |
+| Agent FINAL Pass@1 | 0/44 | 2/44 |
+| Agent FINAL Pass@3 | 1/40 | 12/40 |
+| Full requirements Pass@3 | 13/32 | 11/32 |
+
+The source report SHA-256 is
+`7c78a2655e0fcee637944ad07d60c8f0c8def9ed2cd1f5f49f54ec932ac0de59`.
+The derived report SHA-256 is
+`c9c0526e7af87866d605e83878f9f9e9833a68a57192dc5cbdd8c277c1647d26`.
+
+Bambu Studio generated six verified nonempty G-code files in the live run.
+It sliced the Forma F41 artifact and one independently verified F42 solid per
+engine, with supports enabled and disabled. The Forma F41 artifact failed
+the benchmark's X/Y/Z extents check. The selected
+F42 attempts did not emit a support claim. The measurement record SHA-256 is
+`BF7DF1D91FD97358A75E8A850081177A085191CDC08B5C1D36AF5736432347F0`.
 
 Among the first 75 matched attempts, both engines passed independent geometry
 checks in 14 pairs. These medians describe that subset.

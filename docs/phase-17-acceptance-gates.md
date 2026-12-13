@@ -103,13 +103,13 @@ A claim is listed as PASS only with a command/run in this session.
 
 | # | Gate | Why blocked | Consequence |
 |---|---|---|---|
-| 18 | Live autonomous agent benchmark | Four Flash Next Autonomous pilot candidates passed independent geometry verification. The resumable 50-task run at `4f14a99` reached 203 of 300 candidates. On December 13 a resumed candidate again received HTTP 429. An offline re-score counted 72 confirmed empty scenes as failures. | Full suite success rates remain open. [Partial results](kreoda-vs-forma.md) |
+| 18 | Live autonomous agent benchmark | Four Flash Next Autonomous pilot candidates passed independent geometry verification. The resumable 50-task run at `4f14a99` reached 263 of 300 candidates before a December 13 HTTP 429 pause. | Full suite success rates remain open. [Partial results](kreoda-vs-forma.md) |
 | 19 | Ubuntu Server headless run | Ubuntu 24.04 without display, real OCCT, agent tests, kernel holdouts and portable-package execution | PASS for the tested commits |
 | 20 | External MCP clients | Codex, Claude Code and Hermes Agent each created and inspected a real OCCT solid through their own MCP client | PASS for local client interoperability. Hermes production gateway and voice were outside the client test. |
 | 21 | Live Desktop/Quest co-editing with headless MCP | The real Quest client in Unity Editor authenticated to the Desktop relay and consumed native OCCT meshes at revisions 1–4 while Desktop and MCP edited the document. | Software co-edit passed. Co-edit on the headset remains open. |
 | 22 | Real helical threads | Native swept helical B-Rep (`thread`) with ISO metric basic-profile geometry, ISO-derived flats and depths and a crest-advance section test; external/internal square-thread helpers; 60-degree flank regression test passes; tolerance classes/rounded roots not modeled | **PASS (basic profile)** |
 | 23 | Full KML coverage of surface loft/sweep/offset/trim/extend | All native surface commands lowered in KML; dedicated end-to-end tests cover loft, sweep, offset, trim, extend, extrude/thicken and sew (open + solid modes) | PASS |
-| 24 | Physical Desktop/Quest interaction | Hidden Desktop E2E and the complete 340-test Quest EditMode suite passed. The signed ARM64 APK built and verified. ADB listed zero headsets during the follow-up. | Physical headset acceptance is open. |
+| 24 | Physical Desktop/Quest interaction | Hidden Desktop E2E passed. The full Quest EditMode suite passed 340/340 at the signed ARM64 APK commit `3695c51`. ADB listed zero headsets during the follow-up. | Physical headset acceptance is open. |
 | 25 | Forma same-model head-to-head | Paired live pilot plus scripted acceptance of edits, export round trips, process RAM, checkpoint resume and real Bambu G-code. | Full matched suite remains open. [Pilot](benchmarks/paired-pilot-2026-12-12.json) |
 
 ## Follow-up — 2026-12-12
