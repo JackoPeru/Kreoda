@@ -169,6 +169,45 @@ def compare_reference(part, vector, shape, task_id):
     return measurement
 
 
+def measure_m17_flange(part, vector, solid):
+    box = solid.BoundBox
+    loops = solid.slice(vector(0, 0, 1), box.Center.z)
+    if not loops or any(not loop.isClosed() for loop in loops):
+        return {"status": "unverified", "reason": "The mid-Z section is missing or not closed."}
+    try:
+        faces = sorted((part.Face(loop) for loop in loops), key=lambda face: face.Area, reverse=True)
+    except Exception as error:
+        return {"status": "unverified", "reason": f"FreeCAD mid-Z face construction failed ({type(error).__name__})."}
+    if not faces or any(face.Area <= 0 for face in faces):
+        return {"status": "unverified", "reason": "The mid-Z section has no usable closed faces."}
+
+    datum = (faces[0].CenterOfMass.x, faces[0].CenterOfMass.y)
+    holes = []
+    for face in faces[1:]:
+        x, y = face.CenterOfMass.x - datum[0], face.CenterOfMass.y - datum[1]
+        radius = math.hypot(x, y)
+        holes.append({"offsetMm": [x, y], "radiusFromDatumMm": radius,
+                      "equivalentDiameterMm": 2 * math.sqrt(face.Area / math.pi),
+                      "expectedDiameterMm": 30 if radius <= 0.1 else 6})
+    centres = [hole for hole in holes if hole["radiusFromDatumMm"] <= 0.1]
+    bolts = [hole for hole in holes if hole["radiusFromDatumMm"] > 0.1]
+    valid_pattern = (len(holes) == 5 and len(centres) == 1 and len(bolts) == 4
+                     and all(abs(hole["radiusFromDatumMm"] - 35) <= 0.1 for hole in bolts))
+    return {
+        "status": "pass" if valid_pattern else "fail",
+        "basis": "Closed mid-Z section; largest outer-loop face centroid is XY datum; inner-loop centres and radii measured from it.",
+        "toleranceMm": 0.1,
+        "midZMm": box.Center.z,
+        "datumMm": list(datum),
+        "sectionLoopCount": len(loops),
+        "interiorLoopCount": len(holes),
+        "centreCount": len(centres),
+        "boltCount": len(bolts),
+        "interiorLoops": holes,
+        **({} if valid_pattern else {"reason": "Mid-Z section must contain one centre within 0.1 mm and four other centres at radius 35 ±0.1 mm."}),
+    }
+
+
 def measure_plate_bores(part, vector, solid, holes, datum=None):
     box = solid.BoundBox
     origin_x, origin_y = datum if datum is not None else (box.Center.x, box.Center.y)
@@ -218,6 +257,20 @@ def plate_bore_check(kind, index, expected, tolerance, measurement):
     return check_row(name, kind, "pass" if consistent_count and fits and expected_pattern else "fail",
                      expected, measurement, diameterToleranceMm=tolerance, centreToleranceMm=0.1,
                      basis="FreeCAD section loop areas and full-height clearance probes at the requested centres.")
+
+
+def m17_flange_check(index, expected, tolerance, metrics):
+    profile = metrics.get("m17FlangeProfile")
+    if profile is None or profile["status"] == "unverified":
+        return check_row(f"holeCount:{index}", "holeCount", "unverified", expected,
+                         actual=profile, reason=(profile or {}).get("reason", "M17 flange profile was not measured."))
+    bores = plate_bore_check("holeCount", index, expected, tolerance, metrics.get("plateBores"))
+    status = ("fail" if profile["status"] == "fail" or bores["status"] == "fail" else
+              "pass" if profile["status"] == "pass" and bores["status"] == "pass" else "unverified")
+    return check_row(f"holeCount:{index}", "holeCount", status, expected,
+                     {"profile": profile, "plateBores": metrics.get("plateBores")},
+                     profile.get("reason") or bores.get("reason"),
+                     basis="Mid-Z flange pattern plus FreeCAD section diameters, centres, and full-height circular-clearance probes.")
 
 
 def shell_sections(part, vector, solid, rectangular):
@@ -330,6 +383,8 @@ def verify_check(check, index, metrics):
     if kind in ("holeCount", "holeDiameter"):
         if kind == "holeCount" and "counterboreProfile" in metrics:
             return counterbore_check(index, expected, metrics["counterboreProfile"])
+        if kind == "holeCount" and "m17FlangeProfile" in metrics:
+            return m17_flange_check(index, expected, tolerance, metrics)
         return plate_bore_check(kind, index, expected, tolerance, metrics.get("plateBores"))
     if kind in ("clearance", "noInterference"):
         assembly = metrics["assembly"]
@@ -392,6 +447,10 @@ def verify_assertion(expression, phase, index, metrics, applies_to_result=True):
             check = counterbore_check(index, expected, metrics["counterboreProfile"])
             return check_row(name, "sourceAssertion", check["status"], expression,
                              reason=check.get("reason") or check.get("basis"))
+        if hole_count and "m17FlangeProfile" in metrics:
+            check = m17_flange_check(index, expected, 0.1, metrics)
+            return check_row(name, "sourceAssertion", check["status"], expression,
+                             check.get("actual"), check.get("reason") or check.get("basis"))
         check = plate_bore_check(kind, index, expected, 0.01 if hole_diameter else 0.1, metrics.get("plateBores"))
         return check_row(name, "sourceAssertion", check["status"], expression, check.get("actual"),
                          reason=check.get("reason", check.get("basis")))
@@ -458,6 +517,13 @@ def verify(path, task_id, checks, assertions):
         reference = compare_reference(Part, FreeCAD.Vector, solids[0], task_id)
         if reference:
             metrics["referenceOverlap"] = reference
+        if task_id == "M17-flange":
+            try:
+                solid = solids[0].removeSplitter()
+                profile = measure_m17_flange(Part, FreeCAD.Vector, solid)
+            except Exception as error:
+                profile = {"status": "unverified", "reason": f"FreeCAD flange profile measurement failed ({type(error).__name__})."}
+            metrics["m17FlangeProfile"] = profile
         bores = PLATES[task_id][3] if task_id in PLATES else []
         if task_id in ("I36-hole-edit", "I39-hole-param"):
             diameters = [number(check.get("value")) for check in checks if check.get("kind") == "holeDiameter"]
@@ -468,11 +534,20 @@ def verify(path, task_id, checks, assertions):
         if task_id in CENTERED_BORE_FIXTURES:
             bores = [(0, 0, CENTERED_BORE_FIXTURES[task_id])]
         datum = next((check["datumMm"] for check in checks if check.get("kind") == "holeCount" and "datumMm" in check), None)
+        if task_id == "M17-flange" and metrics["m17FlangeProfile"]["status"] != "unverified":
+            profile = metrics["m17FlangeProfile"]
+            bores = [(*hole["offsetMm"], hole["expectedDiameterMm"]) for hole in profile["interiorLoops"]]
+            datum = profile["datumMm"]
         if bores:
             try:
-                metrics["plateBores"] = measure_plate_bores(Part, FreeCAD.Vector, solids[0].removeSplitter(), bores, datum)
+                target = solid if task_id == "M17-flange" else solids[0].removeSplitter()
+                metrics["plateBores"] = measure_plate_bores(Part, FreeCAD.Vector, target, bores, datum)
             except Exception:
                 metrics["plateBores"] = None
+    elif task_id == "M17-flange":
+        metrics["m17FlangeProfile"] = {
+            "status": "unverified", "reason": "M17 flange measurement requires one valid STEP solid."
+        }
     if any(check.get("kind") in ("clearance", "noInterference") for check in checks):
         metrics["assembly"] = measure_assembly(solids)
     if task_id in RECTANGULAR_SHELLS | ROUND_SHELLS and valid:

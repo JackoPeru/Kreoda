@@ -18,6 +18,11 @@ The M18 counterbore check measures equivalent diameters from STEP sections,
 brackets the change in diameter and uses material probes to verify both
 axial stages. Run `scripts/bench-m18-counterbore-test.py` with FreeCAD's Python
 to verify the two entry sides and the wrong-depth, blind and separate-bore controls.
+The M17 flange check finds the central bore and four bolt-hole centres in the
+mid-height section, then checks diameters and full-height clearance. It measures
+the bolt circle from the flange's section centroid, with no fixed angular
+orientation. Run `scripts/bench-m17-flange-test.py` with FreeCAD's Python for
+the translated and rotated flange and the wrong-circle, blind and wrong-diameter controls.
 
 ## Aggregate metrics
 

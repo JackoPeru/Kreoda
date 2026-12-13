@@ -284,6 +284,13 @@ passed attempt 3, with a depth bracket of 5.991–6.001 mm. Kreoda produced no
 STEP file in those M18 attempts. The derived 298-candidate report SHA-256 is
 `6b85e47e9b9ee04c5a77ec2759f17f6506c61fdc07f9cc5d1a01e06ae5ff1804`.
 
+For M17, FreeCAD measured two archived Forma STEP files against the requested
+central bore and bolt circle. Attempt 1 contained only the central opening at
+mid-height and failed. Attempt 2 contained one 30 mm central bore and four 6 mm
+through bores at 35 mm radius, within the 0.1 mm tolerance. The separate replay
+also evaluated the corresponding source assertion. The original run preserves
+the verifier and measurements that were pinned at launch.
+
 A separate December 12 schema measurement used MCP SDK 1.32.2 and
 `tiktoken` 0.12.0. Kreoda's serialized tool array used 432 tokens and Forma's
 used 1,005, a 57.0% reduction in schema tokens. The live pilot counts above
