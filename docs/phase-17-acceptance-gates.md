@@ -85,7 +85,7 @@ A claim is listed as PASS only with a command/run in this session.
 | 5 | B-Rep validation, measurement, interference | native CTest + `validateModel`; 50 kernel tasks | PASS |
 | 6 | CPU PNG rendering (no GPU/Electron) | render test checks PNG signature; 4-view demo generated | PASS |
 | 7 | SVG blueprint | `--blueprint` produced 82,526-byte SVG for the enclosure | PASS |
-| 8 | Export verification STEP/STL/3MF/OBJ/GLB | kernel tasks E43–E46 + independent parse/re-import | PASS |
+| 8 | Export verification STEP/STL/3MF/OBJ/glTF/GLB | kernel tasks E43–E46, independent parse/re-import and December 13 FreeCAD fixtures | PASS for tested fixtures |
 | 9 | 3D print checks | enclosure demo: 0 errors/1 warning/2 info, mass estimate, visual map | PASS |
 | 10 | MCP stdio with 5 tools | raw MCP test: initialize/list/spec/model/inspect/transaction | PASS |
 | 11 | MCP schema budget | 432 `o200k_base` tokens from SDK listTools; 995 `kreoda-proxy-v1` tokens at `94663f6` | PASS |
@@ -177,10 +177,14 @@ A claim is listed as PASS only with a command/run in this session.
   ICAD accepted `set bracket.distance = 23`, retained its extrusion ID, and
   advanced from revision 1 to 2. FreeCAD measured 46,920 mm³ and zero
   symmetric difference from a 23 mm extrusion of the original profile.
-- Two follow-up regressions are open at this checkpoint. The Agent's JSON
-  glTF verifier reported zero triangles from a valid export with a sibling
-  `.bin`. A full-source incremental edit of the reopened ICAD reported a
-  duplicate sketch ID and preserved the original ICAD byte-for-byte.
+- The Agent's JSON glTF verifier now reads the export's sibling `.bin` and
+  measures its triangles before native re-import. The same bracket passed
+  the CLI's STEP, OBJ, glTF and GLB checks. The Agent suite passed 70/70 with
+  the real native core. The regression test also checks embedded data and
+  rejects missing or empty buffers and an empty mesh.
+- A full-source incremental edit of the reopened ICAD reported a duplicate
+  sketch ID and preserved the original ICAD byte-for-byte. The direct
+  parameter edit above passed.
 
 The forward profile in millimetres is `(0,0)`, `(60,0)`, `(60,25)`,
 `(36,25)`, `(36,40)`, `(0,40)`, extruded 20 mm at Z = 0. The independent

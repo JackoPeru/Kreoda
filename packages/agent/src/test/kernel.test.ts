@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { Workspace } from "../api/workspace.js";
 import { findCoreBinary } from "../core/locate.js";
 import { COMMAND, CoreError, CoreSession, type CoreResponse } from "../core/session.js";
+import { verifyExport } from "../quality/export.js";
 
 const core = findCoreBinary();
 
@@ -400,6 +401,64 @@ render(b, path="preview.png", views=["iso","front"], width=320, height=240)
   assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   await w.close();
   rmSync(dir, { recursive: true, force: true });
+});
+
+test("export verifies glTF sidecar and GLB, and rejects missing or empty sidecar", async () => {
+  const { w, dir } = tempWorkspace();
+  try {
+    await w.open();
+    const model = await w.evaluate("kml 1\nunits(mm)\nbracket = box(60, 40, 20)\n", { strict: true, save: true });
+    assert.equal(model.ok, true, JSON.stringify(model.error));
+
+    const gltfPath = join(dir, "bracket.gltf");
+    const gltf = await w.export("gltf", gltfPath);
+    assert.equal(gltf.ok, true, JSON.stringify(gltf));
+    assert.equal(JSON.parse(readFileSync(gltfPath, "utf8")).buffers[0].uri, "bracket.gltf.bin");
+    assert.ok(Math.abs((gltf.measurements?.volumeMm3 ?? 0) - 48_000) < 1);
+
+    const glb = await w.export("glb", join(dir, "bracket.glb"));
+    assert.equal(glb.ok, true, JSON.stringify(glb));
+
+    const sidecar = join(dir, "bracket.gltf.bin");
+    const originalJson = readFileSync(gltfPath, "utf8");
+    const document = JSON.parse(originalJson);
+    document.buffers[0].uri = `data:application/octet-stream;base64,${readFileSync(sidecar).toString("base64")}`;
+    writeFileSync(gltfPath, JSON.stringify(document));
+    assert.equal((await verifyExport(w.current, gltfPath, core, "gltf")).ok, true);
+
+    for (const uri of ["../outside.bin", "https://example.invalid/bracket.bin"]) {
+      document.buffers[0].uri = uri;
+      writeFileSync(gltfPath, JSON.stringify(document));
+      const unsafe = await verifyExport(w.current, gltfPath, core, "gltf");
+      assert.equal(unsafe.ok, false);
+      assert.match(unsafe.checks.find((check) => check.code === "GLTF_BUFFER")?.detail ?? "", /sibling file/);
+      assert.equal(unsafe.checks.some((check) => check.code === "ROUNDTRIP_IMPORT"), false);
+    }
+
+    writeFileSync(gltfPath, originalJson);
+    const emptyDocument = JSON.parse(originalJson);
+    emptyDocument.meshes = [];
+    writeFileSync(gltfPath, JSON.stringify(emptyDocument));
+    const emptyMesh = await verifyExport(w.current, gltfPath, core, "gltf");
+    assert.equal(emptyMesh.ok, false);
+    assert.equal(emptyMesh.checks.find((check) => check.code === "GLTF_TRIANGLES")?.ok, false);
+    writeFileSync(gltfPath, originalJson);
+
+    rmSync(sidecar);
+    for (const contents of [undefined, Buffer.alloc(0)]) {
+      if (contents) writeFileSync(sidecar, contents);
+      const report = await verifyExport(w.current, gltfPath, core, "gltf");
+      const failure = report.checks.find((check) => check.code === "GLTF_BUFFER");
+      assert.equal(report.ok, false);
+      assert.equal(failure?.ok, false, JSON.stringify(report));
+      assert.match(failure?.detail ?? "", /bracket\.gltf\.bin/);
+      assert.equal(report.checks.some((check) => check.code === "ROUNDTRIP_IMPORT"), false);
+      rmSync(sidecar, { force: true });
+    }
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("KML thread lowers to the native swept helical thread", async () => {

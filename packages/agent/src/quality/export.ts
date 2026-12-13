@@ -1,5 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
+import { dirname } from "node:path";
 import { inflateRawSync } from "node:zlib";
+import { resolveWorkspacePath } from "../api/workspace-path.js";
 import type { CoreSession } from "../core/session.js";
 import { CoreSession as Session } from "../core/session.js";
 import { loadRenderBodies } from "../render/service.js";
@@ -48,6 +50,16 @@ export async function verifyExport(
   const expected = expectedModelMetrics(expectedBodies);
   let measurements: ExportVerification["measurements"] = {};
   const ext = format.toLowerCase();
+  let gltfBuffer: Buffer | undefined;
+  let gltfBufferVerified = true;
+  if (ext === "gltf") {
+    try {
+      gltfBuffer = await loadJsonGltfBuffer(bytes, path);
+    } catch (error) {
+      gltfBufferVerified = false;
+      checks.push({ code: "GLTF_BUFFER", ok: false, detail: (error as Error).message });
+    }
+  }
   try {
     if (ext === "stl") {
       const m = parseStl(bytes);
@@ -86,11 +98,14 @@ export async function verifyExport(
       checks.push({ code: "STEP_SOLIDS", ok: solids > 0, detail: `${solids} manifold solid B-Rep(s)` });
       checks.push({ code: "STEP_ANALYTIC_SURFACES", ok: surfaces.includes("CYLINDRICAL_SURFACE") || surfaces.includes("PLANE"), detail: surfaces.join(", ") });
     } else if (ext === "glb" || ext === "gltf") {
-      const m = parseGltf(bytes, ext === "glb");
-      measurements = { bboxMm: m.bbox, volumeMm3: m.volume, triangles: m.triangles, units: "m (scaled to mm)", manifold: m.manifold };
-      compare(checks, "GLTF_BBOX", m.bbox, expected.bbox, tolerance.bboxMm);
-      compareVolume(checks, "GLTF_VOLUME", m.volume, expected.volume, tolerance.volumePct);
-      checks.push({ code: "GLTF_MANIFOLD", ok: m.manifold, detail: m.manifold ? "closed manifold" : "boundary edges found" });
+      if (ext === "glb" || gltfBufferVerified) {
+        const m = parseGltf(bytes, ext === "glb", gltfBuffer);
+        measurements = { bboxMm: m.bbox, volumeMm3: m.volume, triangles: m.triangles, units: "m (scaled to mm)", manifold: m.manifold };
+        checks.push({ code: "GLTF_TRIANGLES", ok: m.triangles > 0, detail: `${m.triangles} triangles` });
+        compare(checks, "GLTF_BBOX", m.bbox, expected.bbox, tolerance.bboxMm);
+        compareVolume(checks, "GLTF_VOLUME", m.volume, expected.volume, tolerance.volumePct);
+        checks.push({ code: "GLTF_MANIFOLD", ok: m.manifold, detail: m.manifold ? "closed manifold" : "boundary edges found" });
+      }
     } else if (ext === "icad") {
       const text = bytes.toString("latin1");
       checks.push({ code: "ICAD_MANIFEST", ok: text.includes("kreoda-project"), detail: "native parametric container" });
@@ -101,7 +116,7 @@ export async function verifyExport(
 
   // Independent round-trip through a fresh core process. This reads the
   // exported file back into a separate authoritative document.
-  if (["stl", "3mf", "step", "stp", "obj", "gltf", "glb", "icad"].includes(ext)) {
+  if (["stl", "3mf", "step", "stp", "obj", "gltf", "glb", "icad"].includes(ext) && gltfBufferVerified) {
     let reopen: Session | null = null;
     try {
       reopen = new Session(coreBinary, "verify");
@@ -181,6 +196,50 @@ interface ParsedMesh {
   volume: number;
   triangles: number;
   manifold: boolean;
+}
+
+async function loadJsonGltfBuffer(buf: Buffer, path: string): Promise<Buffer> {
+  const json = JSON.parse(buf.toString("utf8"));
+  if (!Array.isArray(json?.buffers) || json.buffers.length === 0) throw new Error("glTF JSON has no buffers");
+  const documentDir = resolveWorkspacePath(dirname(path), ".");
+  let first: Buffer | undefined;
+
+  for (const [index, entry] of json.buffers.entries()) {
+    if (!entry || typeof entry !== "object") throw new Error(`glTF buffer ${index} is invalid`);
+    const uri = entry.uri;
+    if (typeof uri !== "string" || uri.length === 0) throw new Error(`glTF buffer ${index} has no URI`);
+    const name = uri.startsWith("data:") ? `embedded buffer ${index}` : `buffer '${uri}'`;
+    let data: Buffer;
+    if (uri.startsWith("data:")) {
+      const comma = uri.indexOf(",");
+      if (comma < 0 || !uri.slice(0, comma).endsWith(";base64")) throw new Error("glTF embedded buffer is not valid base64 data URI");
+      data = Buffer.from(uri.slice(comma + 1), "base64");
+    } else {
+      if (/[\\/:?#%\u0000-\u001f]/.test(uri) || uri === "." || uri === "..") {
+        throw new Error(`glTF ${name} must be a sibling file`);
+      }
+      const bufferPath = resolveWorkspacePath(documentDir, uri);
+      if (dirname(bufferPath) !== documentDir) throw new Error(`glTF ${name} must be a sibling file`);
+      const info = await stat(bufferPath).catch(() => null);
+      if (!info?.isFile()) throw new Error(`glTF ${name} is missing or not a regular file`);
+      if (info.size === 0) throw new Error(`glTF ${name} is empty`);
+      try {
+        data = await readFile(bufferPath);
+      } catch {
+        throw new Error(`glTF ${name} could not be read`);
+      }
+    }
+
+    if (data.length === 0) throw new Error(`glTF ${name} is empty`);
+    if (!Number.isSafeInteger(entry.byteLength) || entry.byteLength < 0) {
+      throw new Error(`glTF ${name} has invalid byteLength`);
+    }
+    if (data.length < entry.byteLength) {
+      throw new Error(`glTF ${name} is shorter than declared byteLength (${data.length}/${entry.byteLength})`);
+    }
+    first ??= data;
+  }
+  return first!;
 }
 
 function meshFromTriangles(verts: number[][], tris: number[][]): ParsedMesh {
@@ -324,7 +383,7 @@ function parse3mfXml(xml: string, unit: string): ParsedMesh & { objects: number 
   return { ...meshFromTriangles(verts, tris), objects };
 }
 
-function parseGltf(buf: Buffer, glb: boolean): ParsedMesh {
+function parseGltf(buf: Buffer, glb: boolean, externalBin?: Buffer): ParsedMesh {
   let json: any;
   let bin: Buffer | null = null;
   if (glb) {
@@ -340,7 +399,8 @@ function parseGltf(buf: Buffer, glb: boolean): ParsedMesh {
     }
   } else {
     json = JSON.parse(buf.toString("utf8"));
-    if (json?.buffers?.[0]?.uri?.startsWith("data:")) {
+    if (externalBin) bin = externalBin;
+    else if (json?.buffers?.[0]?.uri?.startsWith("data:")) {
       bin = Buffer.from(json.buffers[0].uri.split(",")[1] ?? "", "base64");
     }
   }
