@@ -160,6 +160,35 @@ A claim is listed as PASS only with a command/run in this session.
   additions at revision 4. A failed MCP assertion preserved that revision.
   The Playwright and Unity acceptance tests both exited zero.
 
+## Interoperability follow-up — 2026-12-13
+
+- FreeCAD 1.1.1 reopened a 60 × 40 × 20 mm Kreoda bracket as STEP, STL,
+  3MF, OBJ, glTF and GLB. The mesh files each had 20 consistently wound
+  triangles and formed one closed solid. Each solid matched the STEP
+  geometry, with volume 40,800 mm³ and zero measured symmetric difference.
+  The OBJ check applied Kreoda's Y-up millimetre convention. The glTF and
+  GLB importer converted metres to millimetres. The 3MF declared millimetres.
+- Kreoda CLI at `893d7ee` imported all six formats from a translated FreeCAD
+  bracket measuring 54 × 38 × 17 mm and 29,529 mm³. Its six re-exported
+  STEP solids all had zero measured symmetric difference from the FreeCAD
+  original. These are fixture results. The E45 test above covers curved
+  analytic STEP surfaces.
+- Python's ZIP reader checked both ICAD entries and the manifest. A reopened
+  ICAD accepted `set bracket.distance = 23`, retained its extrusion ID, and
+  advanced from revision 1 to 2. FreeCAD measured 46,920 mm³ and zero
+  symmetric difference from a 23 mm extrusion of the original profile.
+- Two follow-up regressions are open at this checkpoint. The Agent's JSON
+  glTF verifier reported zero triangles from a valid export with a sibling
+  `.bin`. A full-source incremental edit of the reopened ICAD reported a
+  duplicate sketch ID and preserved the original ICAD byte-for-byte.
+
+The forward profile in millimetres is `(0,0)`, `(60,0)`, `(60,25)`,
+`(36,25)`, `(36,40)`, `(0,40)`, extruded 20 mm at Z = 0. The independent
+FreeCAD profile is `(2,3)`, `(56,3)`, `(56,26)`, `(35,26)`, `(35,41)`,
+`(2,41)`, extruded 17 mm at Z = 5. The local measurement report SHA-256 is
+`526cc0bf289e893eaf791babc4ca780c6b67bc9a9471b08e50a370c371eb3542`.
+[Local measurement report](../../tmp/ai-first-audit-20261205/interop-obj-gltf-dec13/independent-freecad.json)
+
 ## Verdict
 
 - **GO** for the implemented headless AI layer: KML, transacted B-Rep modelling,
