@@ -115,6 +115,12 @@ export parse + fresh-kernel re-import, print checks, stable IDs after edits.
 - December 12 portable Windows runtime: evaluated and reopened the enclosure
   and gear projects, rendered six PNG views and generated an enclosure SVG.
   FreeCAD 1.1.1 independently reopened both STEP files as valid single solids.
+- December 13 portable Windows runtime: the `f958e1a` Agent build used its
+  bundled native executable from a separate working directory. A failed
+  40 mm height assertion reported the actual 20 mm. The prior ICAD reopened
+  and retained its original SHA-256. The local Agent suite passed 68/68 and
+  the kernel benchmark passed 50/50, including both holdouts. Kernel report
+  SHA-256 `944DE2B770E4A7B85E39E3D8C5B8B87C6AEFD12BB24387D2C2C2DC8F620D7234`.
 - A separate official MCP SDK session sent a single `model` call with the
   enclosure KML and `analyze: true`. It committed the B-Rep after all seven
   assertions passed, returned dimensions and measured wall thickness of 2.5 mm,
@@ -169,8 +175,10 @@ signature. The 44,407,233-byte APK had SHA-256
    [partial results and method](kreoda-vs-forma.md).
 2. **Ubuntu Server**: Ubuntu 24.04 CI passed the no-display OCCT and Agent
    tests, kernel holdouts, benchmark resume regression and the relocated x64
-   package at `4f14a99`.
-   [Workflow and artifact](https://github.com/JackoPeru/Kreoda/actions/runs/48990542106)
+   package at `cf1d0ad`. Both Windows and Ubuntu ran the empty-scene scoring
+   and checkpoint regressions at that commit.
+   [Ubuntu workflow and artifact](https://github.com/JackoPeru/Kreoda/actions/runs/49028202673),
+   [Windows workflow](https://github.com/JackoPeru/Kreoda/actions/runs/49028202703).
 3. **External MCP clients**: Codex ran direct MCP calls. Claude Code and
    Hermes Agent ran local scripted tool-selection sessions. All three
    created and inspected a real OCCT solid. These sessions verified the

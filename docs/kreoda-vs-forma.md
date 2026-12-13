@@ -236,6 +236,10 @@ bore diameter of 15.949 mm across the three sections and failed the check.
 The three Kreoda M20 attempts produced no STEP artifact. Gear module and tooth
 count still require independent measurement. The follow-up measurement report
 SHA-256 is `943172B6603C6D57DE21EBBDDA2913089FF7D854E446D2A16C363CF7B5B0EE39`.
+Replaying the eight stored STEP exports with the updated verifier produced a
+separate version of the 203-candidate report. Geometry Pass@3 was 14/32 for
+Kreoda and 13/29 for Forma using each engine's eligible tasks. The derived
+report SHA-256 is `e6373e19305966ca35901ec25f51b16aa2f4e82dab8b1681af05c089098a272e`.
 
 A separate December 12 schema measurement used MCP SDK 1.32.2 and
 `tiktoken` 0.12.0. Kreoda's serialized tool array used 432 tokens and Forma's
