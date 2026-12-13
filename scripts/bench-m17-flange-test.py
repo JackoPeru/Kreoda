@@ -73,6 +73,12 @@ with tempfile.TemporaryDirectory(prefix="kreoda-m17-") as temporary:
               f"diameters={[bore['equivalentDiametersMm'] for bore in bores]}; "
               f"through={[round(bore['throughProbeOverlapMm3'], 8) for bore in bores]}")
 
+    compound = Part.makeCompound([flange(), Part.makeBox(1, 1, 1, FreeCAD.Vector(122.9, -73.7, 46))])
+    compound.exportStep(str(directory / "m17-compound.step"))
+    result = run_cli(directory / "m17-compound.step", "M17-flange", M17_CHECKS, M17_ASSERTIONS, "unverified")
+    assert result["checks"][2]["status"] == result["assertions"][1]["status"] == "unverified", result
+    print(f"M17 multiple solids: {result['status']}; source hole_count=unverified")
+
     plate = Part.makeBox(60, 40, 20).cut(Part.makeCylinder(4, 22, FreeCAD.Vector(30, 20, -1)))
     control = run_cli(export(plate, directory / "p05.step"), "P05-hole", P05_CHECKS, P05_ASSERTIONS, "pass")
     assert all(row["status"] == "pass" for row in control["checks"] + control["assertions"]), control
