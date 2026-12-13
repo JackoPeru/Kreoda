@@ -97,10 +97,12 @@ test("MCP model joins an explicit transaction and stages before commit", async (
     await rpc(active.proc, active.lines, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {} } });
     const initial = await rpc(active.proc, active.lines, {
       jsonrpc: "2.0", id: 2, method: "tools/call",
-      params: { name: "model", arguments: { script: "kml 1\nunits(mm)\nbase = box(10, 10, 10)\n" } },
+      params: { name: "model", arguments: { script: "kml 1\nunits(mm)\nbase = box(10, 10, 10)\nassert height(base) == 10\nassert near(depth(base),10,0.01)\n" } },
     });
     const initialBody = JSON.parse(initial.result.content[0].text);
     assert.equal(initialBody.ok, true, JSON.stringify(initialBody));
+    assert.deepEqual(initialBody.asserts.map((a: { value: unknown }) => a.value), [true, true]);
+    assert.deepEqual(initialBody.asserts.map((a: object) => Object.hasOwn(a, "comparison")), [false, false]);
     const beforeRevision = initialBody.revision;
     const projectBefore = readFileSync(project);
     assert.equal(existsSync(statePath), false);
@@ -228,7 +230,11 @@ test("MCP model joins an explicit transaction and stages before commit", async (
       jsonrpc: "2.0", id: 2, method: "tools/call",
       params: { name: "transaction", arguments: { action: "status" } },
     });
-    assert.equal(JSON.parse(reopened.result.content[0].text).featureCount, 3);
+    const beforeFailedTransaction = JSON.parse(reopened.result.content[0].text);
+    assert.equal(beforeFailedTransaction.transactionId, null);
+    assert.equal(beforeFailedTransaction.featureCount, 3);
+    const failureProjectBefore = readFileSync(project);
+    const failureStateBefore = existsSync(statePath) ? readFileSync(statePath) : null;
 
     await rpc(active.proc, active.lines, {
       jsonrpc: "2.0", id: 3, method: "tools/call",
@@ -241,17 +247,33 @@ test("MCP model joins an explicit transaction and stages before commit", async (
     assert.equal(JSON.parse(preFailureStage.result.content[0].text).staged, true);
     const failed = await rpc(active.proc, active.lines, {
       jsonrpc: "2.0", id: 5, method: "tools/call",
-      params: { name: "model", arguments: { script: "kml 1\nunits(mm)\nbad = box(7, 7, 7)\nassert volume(bad) == 1\n" } },
+      params: { name: "model", arguments: { script: "kml 1\nunits(mm)\nbad = box(60,40,20)\nassert near(height(bad),40,0.01)\nassert depth(bad)==20\nassert depth(bad)<20\nassert 1 == \"1\"\nassert (depth(bad) == 20) and (height(bad) == 40)\nfn near(a,b,tol) {\n  return false\n}\nassert near(height(bad),40,0.01)\n" } },
     });
     const failedBody = JSON.parse(failed.result.content[0].text);
     assert.equal(failedBody.ok, false);
     assert.equal(failedBody.error.code, "KML_ASSERT_FAILED");
+    assert.equal(failedBody.revision, beforeFailedTransaction.revision);
+    const expectedComparisons = [
+      { operator: "near", actual: 20, expected: 40, tolerance: 0.01 },
+      { operator: "==", left: 40, right: 20, tolerance: 4e-8 },
+      { operator: "<", left: 40, right: 20 },
+      null,
+      null,
+      null,
+    ];
+    assert.deepEqual(failedBody.asserts.map((a: { comparison?: unknown }) => a.comparison ?? null), expectedComparisons);
+    assert.deepEqual(failedBody.error.detail.map((a: { comparison?: unknown }) => a.comparison ?? null), expectedComparisons);
     const rolledBack = await rpc(active.proc, active.lines, {
       jsonrpc: "2.0", id: 6, method: "tools/call",
       params: { name: "transaction", arguments: { action: "status" } },
     });
-    assert.equal(JSON.parse(rolledBack.result.content[0].text).transactionId, null);
-    assert.equal(JSON.parse(rolledBack.result.content[0].text).featureCount, 3);
+    const rollbackStatus = JSON.parse(rolledBack.result.content[0].text);
+    assert.equal(rollbackStatus.transactionId, null);
+    assert.equal(rollbackStatus.featureCount, 3);
+    assert.equal(rollbackStatus.revision, beforeFailedTransaction.revision);
+    assert.deepEqual(readFileSync(project), failureProjectBefore);
+    assert.equal(existsSync(statePath), failureStateBefore !== null);
+    if (failureStateBefore) assert.deepEqual(readFileSync(statePath), failureStateBefore);
     const beginAgain = await rpc(active.proc, active.lines, {
       jsonrpc: "2.0", id: 7, method: "tools/call",
       params: { name: "transaction", arguments: { action: "begin", label: "after-failure" } },

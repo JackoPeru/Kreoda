@@ -51,10 +51,16 @@ export interface PlainObject {
 }
 export type Value = number | string | boolean | null | Value[] | ShapeValue | FeatureRef | Selector | AxisValue | PlainObject;
 
+export type AssertComparison =
+  | { operator: "near"; actual: number; expected: number; tolerance?: number }
+  | { operator: "==" | "!="; left: number; right: number; tolerance: number }
+  | { operator: "<" | "<=" | ">" | ">="; left: number; right: number };
+
 export interface AssertResult {
   ok: boolean;
   text: string;
   value?: unknown;
+  comparison?: AssertComparison;
   message?: string;
   line: number;
   column: number;
@@ -135,6 +141,10 @@ interface Scope {
   values: Map<string, Value>;
   parent?: Scope;
   fnDepth: number;
+}
+
+interface ComparisonCapture {
+  comparison?: AssertComparison;
 }
 
 const UNIT_SCALE: Record<Units, number> = { mm: 1, cm: 10, m: 1000, in: 25.4 };
@@ -264,8 +274,9 @@ export class KmlRuntime {
       case "assert": {
         let ok = false;
         let value: Value = null;
+        const comparison: ComparisonCapture = {};
         try {
-          value = await this.eval(stmt.condition, scope);
+          value = await this.eval(stmt.condition, scope, comparison);
           ok = truthy(value);
         } catch (error) {
           if (!(error instanceof AssertFailure)) {
@@ -284,6 +295,7 @@ export class KmlRuntime {
           ok,
           text: sourceExprText(stmt.condition),
           value: compactValue(value),
+          ...(!ok && comparison.comparison ? { comparison: comparison.comparison } : {}),
           ...(stmt.message ? { message: stmt.message } : {}),
           line: stmt.line,
           column: stmt.column,
@@ -352,7 +364,7 @@ export class KmlRuntime {
 
   private functions = new Map<string, { stmt: Extract<Statement, { kind: "fn" }>; closure: Scope }>();
 
-  private async eval(expr: Expr, scope: Scope): Promise<Value> {
+  private async eval(expr: Expr, scope: Scope, comparisonCapture?: ComparisonCapture): Promise<Value> {
     switch (expr.kind) {
       case "number": {
         let v = expr.value;
@@ -400,8 +412,20 @@ export class KmlRuntime {
         if (typeof v !== "number") throw new KmlRuntimeError("KML_TYPE", `unary ${expr.op} needs a number`, expr.line, expr.column);
         return expr.op === "-" ? -v : v;
       }
-      case "binary":
-        return this.evalBinary(expr.op, await this.eval(expr.left, scope), await this.eval(expr.right, scope), expr);
+      case "binary": {
+        const left = await this.eval(expr.left, scope);
+        const right = await this.eval(expr.right, scope);
+        const result = this.evalBinary(expr.op, left, right, expr);
+        if (comparisonCapture && result === false && typeof left === "number" && Number.isFinite(left) && typeof right === "number" && Number.isFinite(right)) {
+          const operator = (["==", "!=", "<", "<=", ">", ">="] as const).find((candidate) => candidate === expr.op);
+          if (operator) {
+            comparisonCapture.comparison = operator === "==" || operator === "!="
+              ? { operator, left, right, tolerance: numericTolerance(left, right) }
+              : { operator, left, right };
+          }
+        }
+        return result;
+      }
       case "pipe": {
         const input = await this.eval(expr.input, scope);
         const op = expr.op;
@@ -410,7 +434,7 @@ export class KmlRuntime {
         return this.callOperation(op, scope, input);
       }
       case "call":
-        return this.evalCall(expr, scope);
+        return this.evalCall(expr, scope, comparisonCapture);
       default: {
         const e = expr as unknown as { kind: string; line: number; column: number };
         throw new KmlRuntimeError("KML_EXPR", `unsupported expression ${e.kind}`, e.line, e.column);
@@ -490,7 +514,7 @@ export class KmlRuntime {
     throw new KmlRuntimeError("KML_MEMBER", `cannot read .${expr.property}`, expr.line, expr.column);
   }
 
-  private async evalCall(expr: Extract<Expr, { kind: "call" }>, scope: Scope): Promise<Value> {
+  private async evalCall(expr: Extract<Expr, { kind: "call" }>, scope: Scope, comparisonCapture?: ComparisonCapture): Promise<Value> {
     const callee = expr.callee;
     if (callee === "feature") {
       const args = await this.evalArgs(expr, scope);
@@ -510,7 +534,24 @@ export class KmlRuntime {
       const args = await this.evalArgs(expr, scope);
       return SCALAR_FUNCTIONS[callee]!(args, expr);
     }
-    if (ASSERT_FUNCTIONS.has(callee)) return this.metric(callee, await this.evalArgs(expr, scope), expr);
+    if (ASSERT_FUNCTIONS.has(callee)) {
+      const args = await this.evalArgs(expr, scope);
+      const result = await this.metric(callee, args, expr);
+      if (comparisonCapture && callee === "near" && result === false && expr.kwargs.length === 0) {
+        const actual = args[0];
+        const expected = args[1];
+        if (typeof actual === "number" && Number.isFinite(actual) && typeof expected === "number" && Number.isFinite(expected)) {
+          const tolerance = typeof args[2] === "number" ? args[2] : 0.01;
+          comparisonCapture.comparison = {
+            operator: "near",
+            actual,
+            expected,
+            ...(Number.isFinite(tolerance) ? { tolerance } : {}),
+          };
+        }
+      }
+      return result;
+    }
     if (GENERATORS.has(callee)) return this.generator(callee, expr, scope);
     if (SHAPE_OPERATIONS.has(callee)) {
       throw new KmlRuntimeError("KML_OP", `${callee} must be used in a pipeline, e.g. shape |> ${callee}(...)`, expr.line, expr.column);
