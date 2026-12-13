@@ -221,6 +221,10 @@ set body.width = 120
 set h1.diameter = 10
 ```
 
+MCP `inspect` with `method: "features"` includes `kmlLabels` on rows that
+have a matching label in the current KML state. Use a label from the target
+row in a `model` call with `incremental: true`.
+
 The runtime resolves the symbol from the KML state in the ICAD manifest,
 walks the parameter history from the current tip,
 and calls the native `SetFeatureParameter`. Rebuilds propagate through the

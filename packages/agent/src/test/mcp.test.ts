@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { createInterface } from "node:readline";
@@ -84,6 +84,92 @@ test("MCP stdio exposes 5 tools under the token target and runs a model", async 
     assert.deepEqual(features.result.structuredContent, { items });
   } finally {
     proc.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("MCP feature inspect exposes persisted KML labels for in-place edits", async () => {
+  const scratch = resolve(pkgRoot, "..", "..", ".codex", "tmp");
+  mkdirSync(scratch, { recursive: true });
+  const dir = mkdtempSync(join(scratch, "mcp-kml-labels-"));
+  const project = join(dir, "labeled.icad");
+  let active = startMcp(project, dir);
+  const inspectFeatures = async (id: number) => {
+    const response = await rpc(active.proc, active.lines, {
+      jsonrpc: "2.0", id, method: "tools/call",
+      params: { name: "inspect", arguments: { method: "features" } },
+    });
+    assert.equal(response.result.isError, false, JSON.stringify(response));
+    return JSON.parse(response.result.content[0].text);
+  };
+  try {
+    await rpc(active.proc, active.lines, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {} } });
+    const spec = await rpc(active.proc, active.lines, {
+      jsonrpc: "2.0", id: 5, method: "tools/call",
+      params: { name: "spec", arguments: { topic: "inspect" } },
+    });
+    const inspectSpec = JSON.parse(spec.result.content[0].text).text;
+    assert.match(inspectSpec, /If a row lists h1: model\(\{incremental:true, script:"set h1\.diameter = 10"\}\)\./);
+    await rpc(active.proc, active.lines, {
+      jsonrpc: "2.0", id: 6, method: "tools/call",
+      params: { name: "transaction", arguments: { action: "begin", label: "label-read" } },
+    });
+    const staged = await rpc(active.proc, active.lines, {
+      jsonrpc: "2.0", id: 7, method: "tools/call",
+      params: {
+        name: "model",
+        arguments: { script: "kml 1\nunits(mm)\nb = box(60,40,20) |> fillet(edges.vertical, r=2) |> hole(d=8, at=(0,0)) @h1\n", strict: true },
+      },
+    });
+    assert.equal(JSON.parse(staged.result.content[0].text).staged, true);
+    assert.ok((await inspectFeatures(8)).find((feature: { id: string; kmlLabels?: string[] }) => feature.id === "b__h1")?.kmlLabels?.includes("h1"));
+    await rpc(active.proc, active.lines, {
+      jsonrpc: "2.0", id: 9, method: "tools/call",
+      params: { name: "transaction", arguments: { action: "rollback" } },
+    });
+    assert.deepEqual(await inspectFeatures(10), []);
+
+    const seeded = await rpc(active.proc, active.lines, {
+      jsonrpc: "2.0", id: 11, method: "tools/call",
+      params: {
+        name: "model",
+        arguments: {
+          script: "kml 1\nunits(mm)\nb = box(60,40,20) |> fillet(edges.vertical, r=2) |> hole(d=8, at=(0,0)) @h1\nassert valid(b)\nassert diameter(h1) == 8mm\n",
+          strict: true,
+        },
+      },
+    });
+    assert.equal(seeded.result.isError, false, JSON.stringify(seeded));
+    assert.equal(JSON.parse(seeded.result.content[0].text).ok, true);
+    const before = await inspectFeatures(12);
+    const holeBefore = before.find((feature: { id: string }) => feature.id === "b__h1");
+    assert.ok(holeBefore.kmlLabels.includes("h1"));
+    const identityBefore = before.map(({ id, type, deps }: { id: string; type: string; deps: string[] }) => ({ id, type, deps }));
+
+    const edit = await rpc(active.proc, active.lines, {
+      jsonrpc: "2.0", id: 13, method: "tools/call",
+      params: { name: "model", arguments: { incremental: true, strict: true, script: "set h1.diameter = 10\nassert diameter(h1) == 10mm\n" } },
+    });
+    assert.equal(edit.result.isError, false, JSON.stringify(edit));
+    assert.equal(JSON.parse(edit.result.content[0].text).ok, true);
+    const after = await inspectFeatures(14);
+    const holeAfter = after.find((feature: { id: string }) => feature.id === "b__h1");
+    assert.ok(holeAfter.kmlLabels.includes("h1"));
+    assert.equal(holeAfter.params[0], 10);
+    assert.deepEqual(after.map(({ id, type, deps }: { id: string; type: string; deps: string[] }) => ({ id, type, deps })), identityBefore);
+
+    const stopped = new Promise<void>((resolve) => active.proc.once("exit", () => resolve()));
+    active.proc.kill();
+    await stopped;
+    active = startMcp(project, dir);
+    await rpc(active.proc, active.lines, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {} } });
+    const reopened = await inspectFeatures(2);
+    const reopenedHole = reopened.find((feature: { id: string }) => feature.id === "b__h1");
+    assert.ok(reopenedHole.kmlLabels.includes("h1"));
+    assert.equal(reopenedHole.params[0], 10);
+    assert.deepEqual(reopened.map(({ id, type, deps }: { id: string; type: string; deps: string[] }) => ({ id, type, deps })), identityBefore);
+  } finally {
+    if (active.proc.exitCode === null) active.proc.kill();
     rmSync(dir, { recursive: true, force: true });
   }
 });

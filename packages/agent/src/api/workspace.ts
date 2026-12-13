@@ -599,8 +599,21 @@ export class Workspace {
           sketches: snap.sketches.map((s) => ({ id: s.featureId, plane: s.planeKind, points: s.points, constraints: s.constraints })),
         };
       }
-      case "features":
-        return (await this.refresh()).features.map(compactFeature);
+      case "features": {
+        const snapshot = await this.refresh();
+        const featureIds = new Set(snapshot.features.map((feature) => feature.featureId));
+        const labelsByFeature = new Map<string, string[]>();
+        for (const [label, ref] of Object.entries(this.state?.labels ?? {})) {
+          if (ref.kind !== "feature" || !featureIds.has(ref.featureId)) continue;
+          const labels = labelsByFeature.get(ref.featureId) ?? [];
+          labels.push(label);
+          labelsByFeature.set(ref.featureId, labels);
+        }
+        return snapshot.features.map((feature) => ({
+          ...compactFeature(feature),
+          ...(labelsByFeature.has(feature.featureId) ? { kmlLabels: labelsByFeature.get(feature.featureId)! } : {}),
+        }));
+      }
       case "body": {
         const id = String(params["id"] ?? params["featureId"] ?? "");
         if (!id) throw new CoreError("BAD_PARAMS", "body inspect needs id");

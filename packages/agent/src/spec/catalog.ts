@@ -51,7 +51,8 @@ Ambiguity returns SELECTOR_AMBIGUOUS with candidate persistent IDs; empty return
   inspect: `INSPECT (headless, deterministic)
 summary/features/body/faces/edges/volume/area/bbox/mass/distance/angle/thickness/interference/validate/radius/diameter/manipulators/topology/select.
 All measurements come from OCCT B-Rep or the derived tessellation; bases are labelled exact|heuristic|estimate.
-Volumes mm3, areas mm2, lengths mm. Selected scope uses featureId/bodyId/referenceId.`,
+Volumes mm3, areas mm2, lengths mm. Selected scope uses featureId/bodyId/referenceId.
+Feature rows include kmlLabels when persisted KML refs match the current snapshot; use a label shown on the target row. If a row lists h1: model({incremental:true, script:"set h1.diameter = 10"}).`,
   print: `KREODA PRINT (FDM)
 Profiles: bambu-x1c, bambu-p1s, bambu-a1, prusa-mk4, generic-fdm. Materials: pla/petg/abs per profile.
 Exact: bed fit, B-Rep sampled minimum thickness, B-Rep volume, export round-trip.
