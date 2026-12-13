@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { WorkspacePathError, resolveWorkspacePath } from "../api/workspace-path.js";
 import type { CoreSession, FeatureSummary, Snapshot } from "../core/session.js";
 import { COMMAND } from "../core/session.js";
@@ -169,11 +170,21 @@ export class KmlRuntime {
   private opCounter = 0;
   private fnCounter = 0;
   private statementCount = 0;
+  private existingSketches: Map<string, Snapshot["sketches"][number]>;
+  private existingDatums = new Map<string, Record<string, unknown>>();
 
   constructor(private readonly opts: EvalOptions, private readonly program: KmlProgram) {
     this.units = opts.units ?? "mm";
     this.existing = new Map(opts.snapshot.features.map((f) => [f.featureId, f]));
     for (const id of this.existing.keys()) this.usedIds.add(id);
+    this.existingSketches = new Map((Array.isArray(opts.snapshot.sketches) ? opts.snapshot.sketches : []).map((sketch) => [sketch.featureId, sketch]));
+    for (const id of this.existingSketches.keys()) this.usedIds.add(id);
+    for (const datum of Array.isArray(opts.snapshot.datums) ? opts.snapshot.datums : []) {
+      const record = asRecord(datum);
+      if (typeof record?.["featureId"] !== "string") continue;
+      this.existingDatums.set(record["featureId"], record);
+      this.usedIds.add(record["featureId"]);
+    }
     for (const [name, ref] of Object.entries(opts.state?.labels ?? {})) {
       this.scope.values.set(name, ref);
       this.labels[name] = ref;
@@ -209,8 +220,8 @@ export class KmlRuntime {
     const state: KmlState = {
       version: 1,
       scriptHash: createHash("sha256").update(program.source).digest("hex"),
-      symbols: this.symbols,
-      ops: this.ops,
+      symbols: { ...this.opts.state?.symbols, ...this.symbols },
+      ops: { ...this.opts.state?.ops, ...this.ops },
       labels: this.labels,
       hidden: this.hiddenFeatures,
       revision: snap!.revision,
@@ -1002,14 +1013,64 @@ export class KmlRuntime {
     const offset = kw["offset"] !== undefined ? num(kw["offset"], "sketch plane offset", expr) : 0;
     const sketchId = sanitizeFeatureId(`${symbol || "part"}__sk`);
     this.ensureIdAvailable(sketchId, expr);
-    const existing = this.existing.get(sketchId);
+    const existingFeature = this.existing.get(sketchId);
+    const existingSketch = this.existingSketches.get(sketchId);
+    if (existingFeature && existingFeature.type !== "Sketch") {
+      throw new KmlRuntimeError("KML_ID_CONFLICT", `${sketchId} exists as ${existingFeature.type}`, expr.line, expr.column);
+    }
+    if (this.existingDatums.has(sketchId)) {
+      throw new KmlRuntimeError("KML_ID_CONFLICT", `${sketchId} already belongs to a datum`, expr.line, expr.column);
+    }
     const lineCount = closed ? points.length : points.length - 1;
     const model = {
       points: points.map(([x, y], i) => ({ id: `p${i}`, x, y })),
       lines: Array.from({ length: lineCount }, (_, i) => ({ id: `l${i}`, p1: `p${i}`, p2: `p${(i + 1) % points.length}` })),
       constraints: [],
     };
-    if (!existing) {
+    if (existingSketch || existingFeature) {
+      if (!this.isIncremental) throw new KmlRuntimeError("KML_ID_CONFLICT", `sketch ${sketchId} already exists; use --incremental`, expr.line, expr.column);
+      if (!existingSketch) throw new KmlRuntimeError("KML_ID_CONFLICT", `snapshot has no sketch record for ${sketchId}`, expr.line, expr.column);
+      const request = await this.session.command(COMMAND.RequestSketch, { featureId: sketchId });
+      const saved = asRecord(request["sketch"]);
+      const supportRef = typeof saved?.["supportRef"] === "string" ? saved["supportRef"] : "";
+      const expectedModel = {
+        points: model.points.map((point) => ({
+          ...point,
+          x: Object.is(point.x, -0) ? 0 : point.x,
+          y: Object.is(point.y, -0) ? 0 : point.y,
+          fixed: false,
+        })),
+        lines: model.lines,
+        circles: [],
+        arcs: [],
+        ellipses: [],
+        splines: [],
+        constructionIds: [],
+        constraints: [],
+      };
+      const expectedPlaneKind = offset === 0 ? plane : "Datum";
+      const expectedPlane = planarPlaneFrame(plane, offset);
+      const datumMatches = offset === 0
+        ? supportRef === "" && existingSketch.supportRef === ""
+        : existingSketch.supportRef === supportRef &&
+          offsetDatumMatches(this.existingDatums.get(supportRef), plane, offset, expectedPlane);
+      const projectionGroups = saved?.["projectionGroups"];
+      const matches = request["featureId"] === sketchId && request["type"] === "Sketch" &&
+        saved?.["id"] === sketchId && saved["planeKind"] === expectedPlaneKind &&
+        existingSketch.planeKind === expectedPlaneKind && datumMatches &&
+        isDeepStrictEqual(saved["model"], expectedModel) &&
+        (projectionGroups === undefined || (Array.isArray(projectionGroups) && projectionGroups.length === 0)) &&
+        samePlaneFrame(saved["plane"], expectedPlane) && samePlaneFrame(existingSketch.plane, expectedPlane);
+      if (!matches) {
+        throw new KmlRuntimeError(
+          "KML_REBUILD_REQUIRED",
+          `structural change in ${closed ? "polygon" : "polyline"} sketch ${sketchId}; use a fresh evaluation`,
+          expr.line,
+          expr.column,
+          { featureId: sketchId },
+        );
+      }
+    } else {
       let supportRef: string | undefined;
       if (offset !== 0) {
         // Native datum planes are offset along their normal; this is the only
@@ -1025,8 +1086,6 @@ export class KmlRuntime {
         featureId: sketchId, planeKind: supportRef ? "Datum" : plane, ...(supportRef ? { supportRef } : {}), model,
       });
       this.usedIds.add(sketchId);
-    } else if (existing.type !== "Sketch") {
-      throw new KmlRuntimeError("KML_ID_CONFLICT", `${sketchId} exists as ${existing.type}`, expr.line, expr.column);
     }
     return {
       kind: "shape", symbol, baseFeatureId: sketchId, baseType: "Sketch", tip: sketchId,
@@ -1051,7 +1110,30 @@ export class KmlRuntime {
     const kwargs = await this.evalKwargs(call, scope);
     const opIndex = ++this.opCounter;
     const label = call.label ?? name;
-    const featureId = uniqueId(input.symbol || input.baseFeatureId, call.label ?? `op${opIndex}`, this.usedIds);
+    const opBase = input.symbol || input.baseFeatureId;
+    const opSuffix = call.label ?? `op${opIndex}`;
+    const stableFeatureId = `${sanitizeFeatureId(opBase)}__${sanitizeFeatureId(opSuffix)}`.slice(0, 128);
+    const priorOp = this.opts.state?.ops[stableFeatureId];
+    const priorFeature = this.existing.get(stableFeatureId);
+    const dependencies = Array.isArray(priorFeature?.dependsOn) ? priorFeature.dependsOn : [];
+    const savedExtrudeLabel = input.baseType === "Sketch" && priorFeature?.type === "Extrude" &&
+      this.existingSketches.has(input.tip) && Object.values(this.opts.state?.labels ?? {}).some((ref) =>
+        ref.featureId === stableFeatureId && ref.type === "Extrude");
+    const savedOperation = priorOp?.featureId === stableFeatureId && priorOp.type === priorFeature?.type;
+    const hasSavedOwner = savedOperation || savedExtrudeLabel;
+    const matchesInput = dependencies.includes(input.tip);
+    const mayBePriorExtrude = input.baseType === "Sketch" && name === "extrude" && priorFeature?.type === "Extrude";
+    const reusePriorOp = this.isIncremental && matchesInput && hasSavedOwner;
+    if (this.isIncremental && priorFeature && (hasSavedOwner || matchesInput || mayBePriorExtrude) && !reusePriorOp) {
+      throw new KmlRuntimeError(
+        "KML_REBUILD_REQUIRED",
+        `cannot verify ownership and input of existing feature ${stableFeatureId}; use a fresh evaluation`,
+        call.line,
+        call.column,
+        { featureId: stableFeatureId },
+      );
+    }
+    const featureId = reusePriorOp ? stableFeatureId : uniqueId(opBase, opSuffix, this.usedIds);
     const sig = signatureOf(call);
     const existing = this.existing.get(featureId);
 
@@ -1950,6 +2032,49 @@ function normalizeFormat(ext: string): string {
   if (ext === "stp") return "step";
   if (ext === "gltf" || ext === "glb") return ext;
   return ext;
+}
+
+type PlaneFrame = {
+  origin: [number, number, number];
+  xAxis: [number, number, number];
+  yAxis: [number, number, number];
+  normal: [number, number, number];
+};
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+function planarPlaneFrame(plane: string, offset: number): PlaneFrame {
+  if (plane === "XZ") return {
+    origin: [0, -offset, 0], xAxis: [1, 0, 0], yAxis: [0, 0, 1], normal: [0, -1, 0],
+  };
+  if (plane === "YZ") return {
+    origin: [offset, 0, 0], xAxis: [0, 1, 0], yAxis: [0, 0, 1], normal: [1, 0, 0],
+  };
+  return {
+    origin: [0, 0, offset], xAxis: [1, 0, 0], yAxis: [0, 1, 0], normal: [0, 0, 1],
+  };
+}
+
+function samePlaneFrame(actual: unknown, expected: PlaneFrame, originKey = "origin"): boolean {
+  const frame = asRecord(actual);
+  const sameVector = (value: unknown, target: number[]) => Array.isArray(value) && value.length === 3 &&
+    target.every((n, i) => typeof value[i] === "number" && Number.isFinite(value[i]) && Math.abs(value[i] - n) <= 1e-9);
+  return Boolean(frame && sameVector(frame[originKey], expected.origin) &&
+    sameVector(frame["xAxis"], expected.xAxis) && sameVector(frame["yAxis"], expected.yAxis) &&
+    sameVector(frame["normal"], expected.normal));
+}
+
+function offsetDatumMatches(datum: Record<string, unknown> | undefined, plane: string, offset: number, expected: PlaneFrame): boolean {
+  const definition = asRecord(datum?.["definition"]);
+  const base = asRecord(definition?.["base"]);
+  const actualOffset = definition?.["offsetMm"];
+  return definition?.["type"] === "offset" && base?.["type"] === "principal" &&
+    base["planeKind"] === plane && typeof actualOffset === "number" &&
+    Math.abs(actualOffset - offset) <= 1e-9 && samePlaneFrame(datum?.["resolved"], expected, "originMm");
 }
 
 function signatureOf(call: Extract<Expr, { kind: "call" }>): string {

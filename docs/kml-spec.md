@@ -228,7 +228,10 @@ row in a `model` call with `incremental: true`.
 The runtime resolves the symbol from the KML state in the ICAD manifest,
 walks the parameter history from the current tip,
 and calls the native `SetFeatureParameter`. Rebuilds propagate through the
-existing feature DAG; unchanged features are not recreated. Structural changes
+existing feature DAG; unchanged features are not recreated. Re-evaluating a
+polygon or polyline also reuses its existing sketch when the saved model and
+plane match. The runtime verifies the dependent operation before reusing its ID.
+Structural changes
 (selector/topology changes) return `KML_REBUILD_REQUIRED` instead of silently
 destroying history. A full re-evaluation is explicit (`--rebuild` in the CLI,
 which checkpoints first). A failed rebuild leaves the previous ICAD intact.

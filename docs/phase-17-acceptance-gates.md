@@ -182,9 +182,13 @@ A claim is listed as PASS only with a command/run in this session.
   the CLI's STEP, OBJ, glTF and GLB checks. The Agent suite passed 70/70 with
   the real native core. The regression test also checks embedded data and
   rejects missing or empty buffers and an empty mesh.
-- A full-source incremental edit of the reopened ICAD reported a duplicate
-  sketch ID and preserved the original ICAD byte-for-byte. The direct
-  parameter edit above passed.
+- The reopened ICAD now also accepts a full-source incremental edit when
+  the sketch definition matches. The 20 → 23 mm edit preserved both sketch
+  and extrusion IDs. FreeCAD measured 46,920 mm³ and zero symmetric
+  difference. A legacy set-only ICAD recovered the same extrusion ID for
+  23 → 24 mm and kept one 48,960 mm³ solid. Changing points, plane or offset
+  returned `KML_REBUILD_REQUIRED` and preserved the saved file byte-for-byte.
+  The Agent suite passed 77/77 with the real native core.
 
 The forward profile in millimetres is `(0,0)`, `(60,0)`, `(60,25)`,
 `(36,25)`, `(36,40)`, `(0,40)`, extruded 20 mm at Z = 0. The independent
