@@ -193,22 +193,37 @@ The source report SHA-256 is
 The derived report SHA-256 is
 `f3064c0fa6cbfe574250f9d61a090e36b014e3fd35610c07be4a3162454daccc`.
 
-At 11:31 UTC on December 13, the run paused at 263 of 300 candidates.
-These comparisons use only tasks eligible for the metric on both engines
-at that checkpoint.
+At 12:01 UTC on December 13, the run paused at 298 of 300 candidates.
+The final two candidates are the third attempts for the gearbox holdout.
+These comparisons use tasks eligible for the metric on both engines at
+that checkpoint.
 
 | Partial result on jointly eligible tasks | Kreoda | Forma |
 | --- | ---: | ---: |
-| Geometry Pass@1 | 10/38 | 12/38 |
-| Geometry Pass@3 | 15/35 | 15/35 |
-| Agent FINAL Pass@1 | 0/44 | 2/44 |
-| Agent FINAL Pass@3 | 1/40 | 12/40 |
-| Full requirements Pass@3 | 13/32 | 11/32 |
+| Geometry Pass@1 | 11/44 | 15/44 |
+| Geometry Pass@3 | 16/40 | 19/40 |
+| Agent FINAL Pass@1 | 0/50 | 2/50 |
+| Agent FINAL Pass@3 | 1/45 | 12/45 |
+| Full requirements Pass@1 | 9/41 | 9/41 |
+| Full requirements Pass@3 | 13/37 | 13/37 |
 
 The source report SHA-256 is
-`7c78a2655e0fcee637944ad07d60c8f0c8def9ed2cd1f5f49f54ec932ac0de59`.
+`75d62c740743ee9d04fe370cc4ea27a00ffc6ed9de9f5a9e78ebe9bf9ef9e234`.
 The derived report SHA-256 is
-`c9c0526e7af87866d605e83878f9f9e9833a68a57192dc5cbdd8c277c1647d26`.
+`0b6d3a3995e36fcfd288ecaeb9255cbbdd808de526000d8421c6326ef87ecfc5`.
+
+In E43, FreeCAD reopened all six requested STL files. In E45, Kreoda
+produced valid geometry in all three attempts but did not call a successful
+requested STEP export. Forma exported two requested STEP files. Each had
+planar faces only, so neither met the analytic-cylinder requirement. The
+third Forma attempt produced no requested STEP file.
+
+At the 264-candidate checkpoint, nine Kreoda candidates had passed independent
+geometry checks and completed a successful modelling call before the last
+turn, yet ended without `FINAL`. Six of those used `inspect` on the last turn.
+Forma had 22 such candidates, one of which used `inspect` on the last turn.
+The trace audit identifies a case for testing the shorter MCP guidance and
+the new feature-label and assertion feedback against the same turn budget.
 
 Bambu Studio generated six verified nonempty G-code files in the live run.
 It sliced the Forma F41 artifact and one independently verified F42 solid per
