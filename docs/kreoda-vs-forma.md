@@ -269,6 +269,14 @@ separate version of the 203-candidate report. Geometry Pass@3 was 14/32 for
 Kreoda and 13/29 for Forma using each engine's eligible tasks. The derived
 report SHA-256 is `e6373e19305966ca35901ec25f51b16aa2f4e82dab8b1681af05c089098a272e`.
 
+For M18, the FreeCAD verifier now checks the 5 mm through bore and the 10 mm
+counterbore as two axial stages. It checks equivalent section diameters,
+concentricity, depth and material overlap on either entry side. A separate
+replay of the three archived Forma STEP files failed attempts 1 and 2 and
+passed attempt 3, with a depth bracket of 5.991–6.001 mm. Kreoda produced no
+STEP file in those M18 attempts. The derived 298-candidate report SHA-256 is
+`6b85e47e9b9ee04c5a77ec2759f17f6506c61fdc07f9cc5d1a01e06ae5ff1804`.
+
 A separate December 12 schema measurement used MCP SDK 1.32.2 and
 `tiktoken` 0.12.0. Kreoda's serialized tool array used 432 tokens and Forma's
 used 1,005, a 57.0% reduction in schema tokens. The live pilot counts above

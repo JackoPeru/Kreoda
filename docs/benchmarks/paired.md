@@ -14,6 +14,11 @@ Independent analytic overlap references cover selected primitives and plates. De
 
 Incremental tasks start from fixtures that FreeCAD verifies before editing. The runner verifies the final dimensions and checks Kreoda feature identity and dependencies around incremental commands. Native-format tasks reopen the agent-produced artifact in FreeCAD and compare it with the harness STEP. Optional Bambu Studio profiles enable real slicing and support observations for F41/F42. Physical printing is a separate check.
 
+The M18 counterbore check measures equivalent diameters from STEP sections,
+brackets the change in diameter and uses material probes to verify both
+axial stages. Run `scripts/bench-m18-counterbore-test.py` with FreeCAD's Python
+to verify the two entry sides and the wrong-depth, blind and separate-bore controls.
+
 ## Aggregate metrics
 
 The report measures geometry, agent completion (`FINAL` on the last line of a tool-free response), and full task requirements. One failed requirement proves nonconformance. Passing requires every check in the metric to be measured and satisfied. Provider or MCP errors are unmeasured. When the agent attempt is measurable and geometry metrics are absent, the exact empty-scene export error counts as a geometry and requirement failure. Pass@1, Pass@3, and final success use 1-based attempt ordinals and the any-pass/all-measured rule. Each metric records `passed`, `eligible`, `denominator`, and `totalTasks`. Pass@3 requires a configured budget of at least three attempts.

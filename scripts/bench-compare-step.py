@@ -24,6 +24,103 @@ PLATES = {
 }
 # Centered through-bores share section checks without plate-overlap fixtures.
 CENTERED_BORE_FIXTURES = {"M16-bushing": 12, "M20-gear": 8}
+COUNTERBORE_PROFILE = {"throughDiameterMm": 5.0, "counterboreDiameterMm": 10.0, "depthMm": 6.0}
+
+
+def measure_counterbore(part, vector, solid):
+    """Check the M18 stepped bore using Z sections and material overlap."""
+    box = solid.BoundBox
+    height = box.ZLength
+    depth = COUNTERBORE_PROFILE["depthMm"]
+    tol = 0.1
+    if height <= 2 * (depth + tol):
+        raise ValueError("unsupported plate thickness for M18")
+    through = COUNTERBORE_PROFILE["throughDiameterMm"]
+    wide = COUNTERBORE_PROFILE["counterboreDiameterMm"]
+    basis = "Equivalent-area diameters of closed FreeCAD STEP sections, depth bracketing and full-height material probes."
+    measured = {"status": "fail", "expectedProfile": COUNTERBORE_PROFILE, "toleranceMm": tol, "basis": basis}
+
+    def section(z):
+        loops = solid.slice(vector(0, 0, 1), z)
+        if not loops or any(not loop.isClosed() for loop in loops):
+            raise ValueError("unsupported or open Z section")
+        faces = sorted((part.Face(loop) for loop in loops), key=lambda face: face.Area, reverse=True)
+        sample = {"zMm": z, "interiorLoopCount": len(faces) - 1}
+        if len(faces) == 2:
+            inner = faces[1]
+            sample.update({"equivalentDiameterMm": 2 * math.sqrt(inner.Area / math.pi),
+                           "centreMm": [inner.CenterOfMass.x, inner.CenterOfMass.y]})
+        return sample
+
+    lower = section(box.ZMin + 0.25)
+    middle = section(box.Center.z)
+    upper = section(box.ZMax - 0.25)
+    measured["initialSections"] = [lower, middle, upper]
+    if any(sample["interiorLoopCount"] != 1 for sample in measured["initialSections"]):
+        return {**measured, "reason": "A face or mid-thickness section lacks a single interior bore loop."}
+    from_lower = abs(lower["equivalentDiameterMm"] - wide) <= tol
+    entry, exit_section = (lower, upper) if from_lower else (upper, lower)
+    if (abs(entry["equivalentDiameterMm"] - wide) > tol
+        or any(abs(sample["equivalentDiameterMm"] - through) > tol for sample in (exit_section, middle))):
+        return {**measured, "reason": "End and mid-thickness sections do not show the required 10 mm and 5 mm stages."}
+    measured["entrySide"] = "ZMin" if from_lower else "ZMax"
+    center_x, center_y = middle["centreMm"]
+
+    def from_entry(offset):
+        return box.ZMin + offset if from_lower else box.ZMax - offset
+
+    samples = []
+    for offset in (0.25, depth / 2, depth - 0.25, depth + 0.25, height / 2, height - 0.25):
+        sample = section(from_entry(offset))
+        target = wide if offset < depth else through
+        sample["distanceFromEntryMm"] = offset
+        sample["withinTolerance"] = (sample["interiorLoopCount"] == 1
+            and abs(sample["equivalentDiameterMm"] - target) <= tol
+            and math.hypot(sample["centreMm"][0] - center_x, sample["centreMm"][1] - center_y) <= tol)
+        samples.append(sample)
+    measured["profileSections"] = samples
+
+    low, high = 0.25, height / 2
+    while high - low > 0.01:
+        trial = (low + high) / 2
+        sample = section(from_entry(trial))
+        if sample["interiorLoopCount"] != 1:
+            return {**measured, "reason": "The depth transition lacks a single interior bore loop."}
+        if sample["equivalentDiameterMm"] > (wide + through) / 2:
+            low = trial
+        else:
+            high = trial
+    measured["depthBracketMm"] = [low, high]
+
+    def cylinder(radius, start, end):
+        z = min(from_entry(start), from_entry(end))
+        return part.makeCylinder(radius, end - start, vector(center_x, center_y, z))
+
+    def annulus(start, end):
+        return cylinder(wide / 2 - tol, start, end).cut(cylinder(through / 2 + tol, start, end))
+
+    through_probe = cylinder(through / 2 - tol, -1, height + 1)
+    wide_clearance = annulus(0.05, depth - tol)
+    narrow_material = annulus(depth + tol, height - 0.05)
+    volume_tol = 0.001
+    measured["probeVolumeToleranceMm3"] = volume_tol
+    measured["probeErrorsMm3"] = {
+        "throughOverlap": abs(solid.common(through_probe).Volume),
+        "wideStageOverlap": abs(solid.common(wide_clearance).Volume),
+        "narrowStageMaterialMissing": abs(narrow_material.Volume - solid.common(narrow_material).Volume),
+    }
+    if (all(sample["withinTolerance"] for sample in samples) and low <= depth + tol and high >= depth - tol
+        and all(value <= volume_tol for value in measured["probeErrorsMm3"].values())):
+        measured["status"] = "pass"
+    return measured
+
+
+def counterbore_check(index, expected, measurement):
+    if number(expected) != 2:
+        return check_row(f"holeCount:{index}", "holeCount", "unverified", expected,
+                         reason="The M18 verifier measures the two axial stages of a single bore.")
+    return check_row(f"holeCount:{index}", "holeCount", measurement["status"], expected, measurement,
+                     basis=measurement.get("basis"), reason=measurement.get("reason"))
 
 
 def compare_reference(part, vector, shape, task_id):
@@ -231,6 +328,8 @@ def verify_check(check, index, metrics):
     if kind == "thickness":
         return shell_check(index, expected, tolerance, metrics.get("shellSections"))
     if kind in ("holeCount", "holeDiameter"):
+        if kind == "holeCount" and "counterboreProfile" in metrics:
+            return counterbore_check(index, expected, metrics["counterboreProfile"])
         return plate_bore_check(kind, index, expected, tolerance, metrics.get("plateBores"))
     if kind in ("clearance", "noInterference"):
         assembly = metrics["assembly"]
@@ -289,6 +388,10 @@ def verify_assertion(expression, phase, index, metrics, applies_to_result=True):
         if hole_diameter and number(hole_diameter.group(1)) != expected:
             return check_row(name, "sourceAssertion", "unverified", expression,
                              reason="The diameter filter and assertion target differ.")
+        if hole_count and "counterboreProfile" in metrics:
+            check = counterbore_check(index, expected, metrics["counterboreProfile"])
+            return check_row(name, "sourceAssertion", check["status"], expression,
+                             reason=check.get("reason") or check.get("basis"))
         check = plate_bore_check(kind, index, expected, 0.01 if hole_diameter else 0.1, metrics.get("plateBores"))
         return check_row(name, "sourceAssertion", check["status"], expression, check.get("actual"),
                          reason=check.get("reason", check.get("basis")))
@@ -343,6 +446,14 @@ def verify(path, task_id, checks, assertions):
     }
     if body_count_reason:
         metrics["bodyCountReason"] = body_count_reason
+    if task_id == "M18-counterbore":
+        if valid and len(solids) == 1:
+            try:
+                metrics["counterboreProfile"] = measure_counterbore(Part, FreeCAD.Vector, solids[0].removeSplitter())
+            except Exception as error:
+                metrics["counterboreProfile"] = {"status": "unverified", "reason": f"FreeCAD profile measurement failed ({type(error).__name__})."}
+        else:
+            metrics["counterboreProfile"] = {"status": "unverified", "reason": "M18 profile measurement requires one valid STEP solid."}
     if valid and len(solids) == 1:
         reference = compare_reference(Part, FreeCAD.Vector, solids[0], task_id)
         if reference:
