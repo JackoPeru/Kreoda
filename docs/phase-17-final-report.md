@@ -161,9 +161,10 @@ signature. The 44,407,233-byte APK had SHA-256
    pilot attempts per engine on December 12. The 50-task launch then received
    HTTP 429 before any candidate made a CAD call. At `4f14a99`, the new full
    run paused on HTTP 429 before the first candidate. Subsequent resumes
-   reached 132 of 300 candidates at the December 12 21:01 UTC checkpoint.
-   Re-scoring the stored responses counted 42 confirmed empty scenes as
-   failures. Full-suite Pass@1 and Pass@3 remain open.
+   reached 203 of 300 candidates. On December 13 the resumed candidate
+   received HTTP 429 again. Re-scoring the stored responses counted 72
+   confirmed empty scenes as failures. Full-suite Pass@1 and Pass@3 remain
+   open.
    [Raw pilot results](benchmarks/paired-pilot-2026-12-12.json),
    [partial results and method](kreoda-vs-forma.md).
 2. **Ubuntu Server**: Ubuntu 24.04 CI passed the no-display OCCT and Agent

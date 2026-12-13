@@ -194,7 +194,7 @@ core transaction; any failed assert rolls back every feature and revision.
 
 - `valid(shape)` — kernel B-Rep validation
 - `volume(shape)`, `area(shape)`, `bbox(shape)`, `mass(shape, density=)`
-- `width/depth/height(shape)` — Z-up bounding dimensions
+- `width/depth/height(shape)` — bounding dimensions along X, Y and Z respectively
 - `thickness(shape)` / `wall_thickness(shape)` — sampled OCCT minimum thickness
 - `diameter(selector|feature|shape)`
 - `hole_count(shape, d?)`
@@ -206,6 +206,11 @@ core transaction; any failed assert rolls back every feature and revision.
 
 Numeric `==` uses a measurement tolerance of 1e-9 relative (not IEEE bit
 equality). Use `near` for an explicit tolerance.
+
+A failed top-level numeric comparison can report `comparison` with the
+evaluated operands and any tolerance used. For example, when a 20 mm high
+part fails `assert near(height(body),40,0.01)`, the MCP `model` response reports
+`actual: 20`, `expected: 40` and `tolerance: 0.01` with `operator: "near"`.
 
 ## Incremental edits
 

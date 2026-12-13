@@ -2,7 +2,7 @@
 
 `scripts/bench-compare-cad.mjs` runs original `BENCH_TASKS` through Kreoda and Forma, one clean session per candidate. It sends each task's original prompt with the same system prompt, configured model, temperature, turn limit, token limit, and provider timeout. Candidate order alternates by attempt. Each MCP server receives the same installed MCP SDK.
 
-The runner defaults to all 50 originals, including holdouts X49 and X50. `--list` prints the compiled task IDs and categories without starting providers. Set `--only` to select a subset. Each attempt saves `config.json`, `trace.json`, and `result.json`; the suite saves `config.json` and `report.json`.
+The runner defaults to all 50 originals, including holdouts X49 and X50. `--list` prints the compiled task IDs and categories without starting providers. Set `--only` to select a subset. Each attempt saves `config.json`, `trace.json`, and `result.json`. The suite saves `config.json`, `report.json`, and `resume.json`.
 
 ## Independent checks
 
@@ -10,13 +10,15 @@ After the agent turns finish, the harness creates a new empty export directory i
 
 FreeCAD reports extents, volume, validity, solid count, and shape-bearing objects imported from STEP. Supported task checks are bounding box, absolute or relative volume, validity, imported object count, interference volume and clearance. `bodyCountBasis` records how the imported objects were counted. The assembly checks require two or more solids and report the tolerance used for each pair.
 
-Hole count and diameter, wall thickness, and export-round-trip checks remain `unverified`. The runner audits direct validity, dimension, and volume assertions when the STEP contains one solid. Other assertions stay `unverified`. For incremental tasks, the starting fixture has yet to be seeded and pre-edit assertions stay `unverified`. Only `edit.expect` checks are compared with the exported result. Native-format round trips and printability remain `unverified`.
+Independent analytic overlap references cover selected primitives and plates. Defined bore fixtures use STEP cross sections and through probes. Defined open-shell fixtures use wall and floor sections. The runner audits supported validity, dimension, volume and bore assertions on single solids. Unsupported checks remain `unverified`.
+
+Incremental tasks start from fixtures that FreeCAD verifies before editing. The runner verifies the final dimensions and checks Kreoda feature identity and dependencies around incremental commands. Native-format tasks reopen the agent-produced artifact in FreeCAD and compare it with the harness STEP. Optional Bambu Studio profiles enable real slicing and support observations for F41/F42. Physical printing is a separate check.
 
 ## Aggregate metrics
 
-The report measures geometry, agent completion (`FINAL` on the last line of a tool-free response), and full task requirements. One failed requirement proves nonconformance. Passing requires every listed condition to be independently measured and satisfied. Provider or MCP errors are unmeasured. Pass@1, Pass@3, and final success use 1-based attempt ordinals and the any-pass/all-measured rule. Each metric records `passed`, `eligible`, `denominator`, and `totalTasks`. Pass@3 requires a configured budget of at least three attempts.
+The report measures geometry, agent completion (`FINAL` on the last line of a tool-free response), and full task requirements. One failed requirement proves nonconformance. Passing requires every check in the metric to be measured and satisfied. Provider or MCP errors are unmeasured. When the agent attempt is measurable and geometry metrics are absent, the exact empty-scene export error counts as a geometry and requirement failure. Pass@1, Pass@3, and final success use 1-based attempt ordinals and the any-pass/all-measured rule. Each metric records `passed`, `eligible`, `denominator`, and `totalTasks`. Pass@3 requires a configured budget of at least three attempts.
 
-The suite config records the Kreoda checkout commit and whether its working tree was dirty alongside binary hashes.
+The suite config records the Kreoda revision and dirty status, engine and verifier hashes, and the MCP SDK version. Candidate records include the timing of provider responses and modelling calls, the available token counts, and sampled peak MCP process-tree RAM. Set `KREODA_BENCH_PYTHON` to a Python installation with `psutil` for the RAM sampler.
 
 ## Provider and timeout behavior
 
@@ -24,12 +26,16 @@ The 2026-12-05 pilot used the compiled Kreoda OpenAI-compatible provider. It mak
 
 MCP startup has a 30-second limit. MCP tool and tool-list requests use the same per-request timeout with SDK cancellation. FreeCAD verification has a 120-second limit. Child server and verifier processes are hidden on Windows.
 
+HTTP 429 pauses the suite with exit code 75. `resume.json` records the affected candidate and any `Retry-After` header. Wait until its recorded retry time, then run with `--resume <run-directory>` in place of `--out`. Use the same checkout, runtime files, model and options. Resume keeps completed candidates and gives the interrupted attempt a fresh work directory.
+
 ## Run
 
-Build `packages/agent` first. Provide the provider settings through the process environment. The report records the model name. Output is confined to the current checkout's `.codex/tmp` directory.
+Build `packages/agent` first. Build the Forma MCP executable from revision `5cecae80d791c63d0e9524996b51a3183d6f472c`. Supply that checkout with `--forma-source` to verify its revision. Provide the provider settings through the process environment. The report records the model name. Output is confined to the current checkout's `.codex/tmp` directory.
 
 ```powershell
-$audit = (Resolve-Path '..\tmp\ai-first-audit-20261205').Path
+$formaMcp = '<path to pinned Forma MCP executable>'
+$formaSource = '<path to pinned Forma Git checkout>'
+$sdkNodeModules = '<path to node_modules containing @modelcontextprotocol/sdk>'
 $kreodaCore = '<path to compatible kreoda-core.exe>'
 $env:KREODA_LLM_MODEL = '<same model for both engines>'
 $env:KREODA_LLM_BASE_URL = '<OpenAI-compatible base URL>'
@@ -40,18 +46,25 @@ $tasks = node scripts/bench-compare-cad.mjs --list | ConvertFrom-Json
 $tasks.count
 
 node scripts/bench-compare-cad.mjs `
-  --forma-mcp "$audit\forma-build\release\forma-mcp.exe" `
-  --sdk-node-modules "$audit\mcp-sdk-client\node_modules" `
+  --forma-mcp $formaMcp `
+  --sdk-node-modules $sdkNodeModules `
   --freecad-python 'C:\Program Files\FreeCAD 1.1\bin\python.exe' `
-  --kreoda-cli "$audit\agent-baseline\bin\kreoda.mjs" `
+  --kreoda-cli 'packages\agent\bin\kreoda.mjs' `
   --kreoda-core $kreodaCore `
-  --forma-source "$audit\forma-5cecae8" `
+  --forma-source $formaSource `
+  --attempts 3 --iterations 3 --max-tokens 1024 `
   --out '.codex\tmp\paired-cad'
 ```
 
-Add `--kreoda-core PATH` if the baseline CLI cannot locate its native core. Use `--only P01-box` for a single live candidate pair. Without `--only`, default run is 50 tasks × 2 engines × configured attempts. No retry is made for provider HTTP errors or timeouts.
+Use `--only P01-box --attempts 1` for a single live pair. A full run with the options above records up to 300 candidates. To reproduce the print measurements, also supply `--slicer-exe`, `--slicer-machine`, `--slicer-process`, and `--slicer-filament` pointing to the same executable and profile files.
 
-The staged `agent-baseline` directory contains the compiled JavaScript CLI but no native core executable. A live run in this workspace needs a compatible `kreoda-core.exe` supplied with `--kreoda-core PATH` or `KREODA_CORE`.
+## Re-score a stored report
+
+This command recomputes scores from stored verification and tool responses. It writes a new file, retaining the original report and checkpoint. Run it from the checkout root and replace both paths.
+
+```powershell
+node --input-type=module -e 'import { readFile, writeFile } from "node:fs/promises"; import { rescoreReport } from "./scripts/bench-compare-cad.mjs"; const report = JSON.parse(await readFile(process.argv[1], "utf8")); await writeFile(process.argv[2], JSON.stringify(rescoreReport(report), null, 2) + "\n", { flag: "wx" });' '.codex\tmp\raw-report.json' '.codex\tmp\rescored-report.json'
+```
 
 ## Verify an existing pilot artifact without a model call
 
@@ -66,4 +79,4 @@ $step = '..\tmp\ai-first-audit-20261205\same-model-p01-aLCqRd\kreoda\part.step'
 
 ## Limits
 
-The paired pilot is one P01 execution, not a suite or performance result. Its FreeCAD geometry measurements matched for both engines; Forma emitted `FINAL`, Kreoda did not. See [pilot evidence](paired-pilot-2026-12-05.json) and the [benchmark overview](README.md).
+The December 5 pilot measured a single P01 pair. Both STEP geometries passed and Forma emitted `FINAL`. Later pilot and partial-suite evidence is recorded in the comparison. [December 5 pilot](paired-pilot-2026-12-05.json), [comparison](../kreoda-vs-forma.md), [benchmark overview](README.md).
