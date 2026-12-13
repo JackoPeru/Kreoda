@@ -44,13 +44,14 @@ Entry point: `packages/agent/bin/kreoda.mjs` (Node 22+). Native core:
 
 - `model` — atomic KML execution and asserts. Use `analyze:true` for
   per-body B-Rep validity, volume and dimensions in millimetres.
-- `inspect` — B-Rep summary/measures/selectors
+- `inspect` — B-Rep summary, measurements and selectors. Feature rows can
+  report `kmlLabels` for `model` calls with `incremental:true`.
 - `transaction` — begin/commit/rollback/undo/redo/checkpoint/restore/status
 - `export` — verified STEP/STL/3MF/OBJ/GLTF/GLB/ICAD, CPU render/blueprint
 - `spec` — progressive docs
 
-The five-tool schema measured 432 `o200k_base` tokens at `94663f6`. The current
-schema remains at 995 tokens with the internal `kreoda-proxy-v1` estimate.
+The five-tool schema measured 432 `o200k_base` tokens at `94663f6`. The schema
+at `7383101` measured 999 tokens with the internal `kreoda-proxy-v1` estimate.
 
 ## Invariants
 
@@ -64,14 +65,16 @@ schema remains at 995 tokens with the internal `kreoda-proxy-v1` estimate.
 ## Status
 
 - Kernel benchmark: 50/50 (2/2 holdout), Windows 11, OCCT 8.0.1.
-- Windows Agent tests: 65/65 against real OCCT at `4a53d1e`. The full hosted
-  Windows regression passed at `8a56924`.
-- Ubuntu 24.04 CI executed and validated the relocated x64 package headlessly.
+- Windows Agent tests passed 69/69 against real OCCT at `7383101`. Windows
+  hosted regression passed at the same commit.
+- Ubuntu 24.04 CI validated the relocated x64 package at `7383101`. Agent
+  tests reported 65 passes and four Windows-only skips.
 - Codex, Claude Code and Hermes Agent created and inspected a real model.
   The Codex check used direct calls. Claude Code and Hermes used scripted
   local providers that selected the real MCP tools.
-- Flash Next Autonomous completed two matched pilot attempts per engine.
-  The full comparative suite and physical Quest acceptance remain open.
+- Flash Next Autonomous recorded 298/300 candidates at the documented
+  checkpoint. The final two candidates and physical Quest acceptance remain
+  open. [Comparison](docs/kreoda-vs-forma.md)
 
 ## Honest limits
 

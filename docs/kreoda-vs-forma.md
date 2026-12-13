@@ -225,6 +225,13 @@ Forma had 22 such candidates, one of which used `inspect` on the last turn.
 The trace audit identifies a case for testing the shorter MCP guidance and
 the new feature-label and assertion feedback against the same turn budget.
 
+A separate audit of the 144 Kreoda candidates outside the holdouts found
+211 unknown `spec` requests in 128 candidates. Of those candidates, 120
+called `spec` again on a later turn and zero emitted `FINAL`. Replaying the
+stored topic strings against the current catalog resolves 44 of the 211
+requests. The source traces and their original scores remain available.
+Trace audit SHA-256 `DEBFF1BD4400DF3E82A05238C2E2F24D0638FEE718766A973A6E1EE4163DF88F`.
+
 Bambu Studio generated six verified nonempty G-code files in the live run.
 It sliced the Forma F41 artifact and one independently verified F42 solid per
 engine, with supports enabled and disabled. The Forma F41 artifact failed
