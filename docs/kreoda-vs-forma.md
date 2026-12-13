@@ -291,6 +291,15 @@ through bores at 35 mm radius, within the 0.1 mm tolerance. The separate replay
 also evaluated the corresponding source assertion. The original run preserves
 the verifier and measurements that were pinned at launch.
 
+A separate rescore of the 298-candidate snapshot uses the M17 and M18
+measurements. Among tasks measurable on both engines, geometry Pass@3 was
+16/42 for Kreoda and 21/42 for Forma. Full-requirement Pass@3 was 13/39 and
+15/39. The derived report SHA-256 is
+`82835aed8123e863b91216e1a393f4c2be7746cec2b935ff8073d6013bb3fe82`.
+The December 13 Kreoda kernel suite passed 50/50, including both holdouts.
+FreeCAD verified the kernel suite's own M17 model against the same flange
+checks in a separate deterministic replay.
+
 A separate December 12 schema measurement used MCP SDK 1.32.2 and
 `tiktoken` 0.12.0. Kreoda's serialized tool array used 432 tokens and Forma's
 used 1,005, a 57.0% reduction in schema tokens. The live pilot counts above
