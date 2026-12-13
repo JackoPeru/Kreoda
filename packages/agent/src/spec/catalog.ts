@@ -121,11 +121,63 @@ threaded_rod(diameter,pitch,length,...) and threaded_hole(diameter,pitch,depth,b
     "}",
     "```",
   ].join("\n"),
+  edge_treatments: [
+    "FILLET, CHAMFER, SHELL",
+    "Use semantic edge/face selectors in the pipeline; fillet takes r, chamfer takes d, shell takes t and open.",
+    "```kml",
+    "rounded = box(40, 30, 20) |> fillet(edges.vertical, r=2)",
+    "beveled = box(40, 30, 20) |> chamfer(edges.vertical, d=1)",
+    "hollow = box(40, 30, 20) |> shell(t=2, open=faces.top)",
+    "assert valid(rounded)",
+    "assert valid(beveled)",
+    "assert valid(hollow)",
+    "```",
+  ].join("\n"),
+  parametric_edits: [
+    "PARAMETRIC EDITS",
+    "Label operation with `@h1`. Call `inspect(method:\"features\")`; use matching row's `kmlLabels` value in `model({incremental:true, script:\"set h1.diameter = 10\"})`.",
+    "```kml",
+    "body = box(50, 30, 10) |> hole(d=8, at=(0,0)) @h1",
+    "assert valid(body)",
+    "assert diameter(h1) == 8mm",
+    "```",
+    "```kml",
+    "set h1.diameter = 10",
+    "assert diameter(h1) == 10mm",
+    "```",
+    "Body parameter form: `set body.width = 120`.",
+  ].join("\n"),
 };
 
 const TOPIC_ALIASES = new Map([
   ["cylinder", "primitives"],
   ["gear", "components"],
+  ["box", "primitives"],
+  ["kml primitives", "primitives"],
+  ["primitives cylinder", "primitives"],
+  ["primitives box cylinder", "primitives"],
+  ["basics", "overview"],
+  ["modeling basics", "overview"],
+  ["kml basics", "overview"],
+  ["kml syntax basics", "overview"],
+  ["syntax", "overview"],
+  ["booleans", "boolean"],
+  ["boolean operations", "boolean"],
+  ["boolean subtract", "boolean"],
+  ["primitives boolean", "boolean"],
+  ["primitives and boolean operations", "boolean"],
+  ["modeling primitives and boolean operations", "boolean"],
+  ["fillet", "edge_treatments"],
+  ["chamfer", "edge_treatments"],
+  ["shell", "edge_treatments"],
+  ["fillet edges selection", "edge_treatments"],
+  ["chamfer fillet edge selection", "edge_treatments"],
+  ["chamfers and fillets", "edge_treatments"],
+  ["shell / hollow", "edge_treatments"],
+  ["edit feature parameters", "parametric_edits"],
+  ["edit feature parameters box", "parametric_edits"],
+  ["hole feature parameters edit", "parametric_edits"],
+  ["edits", "parametric_edits"],
 ]);
 
 export const MCP_TOOLS = [
@@ -224,8 +276,9 @@ export function specText(topic?: string): string {
       `topic byte sizes: ${Object.entries(TOPICS).map(([k, v]) => `${k}=${Buffer.byteLength(v)}B`).join(", ")}`,
     ].join("\n");
   }
-  if (Object.prototype.hasOwnProperty.call(TOPICS, topic)) return TOPICS[topic]!;
-  const alias = TOPIC_ALIASES.get(topic);
+  const normalized = topic.trim().toLowerCase();
+  if (Object.prototype.hasOwnProperty.call(TOPICS, normalized)) return TOPICS[normalized]!;
+  const alias = TOPIC_ALIASES.get(normalized);
   if (alias !== undefined) return TOPICS[alias]!;
   return `unknown topic ${topic}; available: ${Object.keys(TOPICS).join(", ")}`;
 }

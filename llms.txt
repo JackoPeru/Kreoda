@@ -48,7 +48,8 @@ Entry point: `packages/agent/bin/kreoda.mjs` (Node 22+). Native core:
   report `kmlLabels` for `model` calls with `incremental:true`.
 - `transaction` — begin/commit/rollback/undo/redo/checkpoint/restore/status
 - `export` — verified STEP/STL/3MF/OBJ/GLTF/GLB/ICAD, CPU render/blueprint
-- `spec` — progressive docs
+- `spec` — progressive docs. Use `edge_treatments` for fillet, chamfer and
+  shell examples, and `parametric_edits` for label-based `set` edits.
 
 The five-tool schema measured 432 `o200k_base` tokens at `94663f6`. The schema
 at `7383101` measured 999 tokens with the internal `kreoda-proxy-v1` estimate.
@@ -65,10 +66,10 @@ at `7383101` measured 999 tokens with the internal `kreoda-proxy-v1` estimate.
 ## Status
 
 - Kernel benchmark: 50/50 (2/2 holdout), Windows 11, OCCT 8.0.1.
-- Windows Agent tests passed 69/69 against real OCCT at `7383101`. Windows
-  hosted regression passed at the same commit.
-- Ubuntu 24.04 CI validated the relocated x64 package at `7383101`. Agent
-  tests reported 65 passes and four Windows-only skips.
+- Windows Agent tests passed 77/77 against real OCCT at `08a4d8a`. Windows
+  hosted regression passed at `7383101`.
+- Ubuntu 24.04 CI validated the relocated x64 package at `7109e61`, including
+  the JSON glTF export verification regression.
 - Codex, Claude Code and Hermes Agent created and inspected a real model.
   The Codex check used direct calls. Claude Code and Hermes used scripted
   local providers that selected the real MCP tools.

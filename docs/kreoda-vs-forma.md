@@ -228,9 +228,13 @@ the new feature-label and assertion feedback against the same turn budget.
 A separate audit of the 144 Kreoda candidates outside the holdouts found
 211 unknown `spec` requests in 128 candidates. Of those candidates, 120
 called `spec` again on a later turn and zero emitted `FINAL`. Replaying the
-stored topic strings against the current catalog resolves 44 of the 211
-requests. The source traces and their original scores remain available.
+stored topic strings against the current catalog resolves 115 of the 211
+requests. Of these, 71 map to the latest KML aliases and the new operation
+and parametric-edit guidance. The example snippets passed against real OCCT,
+including an 8 → 10 mm hole edit on one feature ID. The MCP schemas remain
+at 999 proxy tokens. This replay measures documentation coverage.
 Trace audit SHA-256 `DEBFF1BD4400DF3E82A05238C2E2F24D0638FEE718766A973A6E1EE4163DF88F`.
+Catalog replay SHA-256 `CD0024CDE06A087DC5DCD73B5FF4B55A17859BA17336CACCF87898B431467CB4`.
 
 Bambu Studio generated six verified nonempty G-code files in the live run.
 It sliced the Forma F41 artifact and one independently verified F42 solid per
