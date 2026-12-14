@@ -212,6 +212,16 @@ The source report SHA-256 is
 The derived report SHA-256 is
 `0b6d3a3995e36fcfd288ecaeb9255cbbdd808de526000d8421c6326ef87ecfc5`.
 
+On December 14 at 08:10 UTC, a restart from the saved checkpoint received
+HTTP 429 for the next gearbox candidate. The original run stayed at 298/300.
+The prespecified eight-task follow-up started separately at 08:23 UTC with
+CAD source `893d7ee`, runner argument fix `593a531`, the same model, three
+turns, temperature zero and 1,024 tokens per turn. Its first request, for
+P02-cylinder, also received HTTP 429 before any CAD tool call. All 16 follow-up
+candidates remain pending. The checkpoint accepts a resume with the same
+runner and runtime inputs.
+Follow-up report SHA-256 `b942eddf9216cb57965ffe6d6cbeb03e5b1978b08d5b2e60b2e71d0aff827444`.
+
 In E43, FreeCAD reopened all six requested STL files. In E45, Kreoda
 produced valid geometry in all three attempts but did not call a successful
 requested STEP export. Forma exported two requested STEP files. Each had
