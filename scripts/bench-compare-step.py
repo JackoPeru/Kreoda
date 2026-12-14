@@ -434,6 +434,65 @@ def shell_check(index, expected, tolerance, sections):
                      basis="FreeCAD solid/line intersections at fixture-defined wall and floor sections.")
 
 
+def measure_f41_walls(part, vector, solid):
+    solid = solid.removeSplitter()
+    box = solid.BoundBox
+    bounds = [(box.XMin, box.XMax), (box.YMin, box.YMax), (box.ZMin, box.ZMax)]
+    cuts = [[], [], []]
+    plane_tol = 1e-6
+    for face in solid.Faces:
+        face_box = face.BoundBox
+        spans = (face_box.XLength, face_box.YLength, face_box.ZLength)
+        axes = [i for i, span in enumerate(spans) if span <= plane_tol]
+        if type(face.Surface).__name__ != "Plane" or len(axes) != 1:
+            return {"reason": "Wall measurement requires axis-aligned planar faces."}
+        axis = axes[0]
+        value = (face_box.Center.x, face_box.Center.y, face_box.Center.z)[axis]
+        low, high = bounds[axis]
+        if low + plane_tol < value < high - plane_tol and all(abs(value - cut) > plane_tol for cut in cuts[axis]):
+            cuts[axis].append(value)
+    for positions in cuts:
+        positions.sort()
+
+    def block(limits):
+        return part.makeBox(*(high - low for low, high in limits), vector(*(low for low, _ in limits)))
+
+    def matches(reference):
+        difference = abs(solid.Volume + reference.Volume - 2 * solid.common(reference).Volume)
+        return difference <= max(1e-6, solid.Volume * 1e-9)
+
+    counts = sorted(len(positions) for positions in cuts)
+    if counts == [1, 2, 2]:
+        floor = next(i for i, positions in enumerate(cuts) if len(positions) == 1)
+        inner = [tuple(positions) for positions in cuts]
+        walls = [thickness for i, (low, high) in enumerate(bounds) if i != floor
+                 for thickness in (inner[i][0] - low, high - inner[i][1])]
+        low, high = bounds[floor]
+        cut = cuts[floor][0]
+        outer = block(bounds)
+        for void, thickness in (((cut, high + 1), cut - low), ((low - 1, cut), high - cut)):
+            inner[floor] = void
+            if matches(outer.cut(block(inner))):
+                return {"form": "open rectangular shell", "thicknessesMm": [*walls, thickness]}
+    elif counts == [0, 1, 1]:
+        plates = []
+        for axis, positions in enumerate(cuts):
+            if positions:
+                low, high = bounds[axis]
+                cut = positions[0]
+                options = []
+                for interval in ((low, cut), (cut, high)):
+                    limits = bounds.copy()
+                    limits[axis] = interval
+                    options.append((block(limits), interval[1] - interval[0]))
+                plates.append(options)
+        for first, a in plates[0]:
+            for second, b in plates[1]:
+                if matches(first.fuse(second)):
+                    return {"form": "orthogonal L bracket", "thicknessesMm": [a, b]}
+    return {"reason": "The STEP solid could not be matched to a rectangular shell or an orthogonal L bracket."}
+
+
 def number(value):
     try:
         value = float(value)
@@ -484,6 +543,16 @@ def verify_check(check, index, metrics):
         ok = number(expected) is not None and actual == int(float(expected))
         return check_row(f"{kind}:{index}", kind, "pass" if ok else "fail", expected, actual, basis=metrics["bodyCountBasis"])
     if kind == "thickness":
+        if "f41Walls" in metrics:
+            profile = metrics["f41Walls"]
+            thicknesses = profile.get("thicknessesMm")
+            target = number(expected)
+            if thicknesses is None or target is None:
+                return check_row(f"thickness:{index}", kind, "unverified", expected, reason=profile.get("reason"))
+            tolerance = 0.3 if tolerance is None else tolerance
+            status = "pass" if all(abs(t - target) <= tolerance + 1e-6 for t in thicknesses) else "fail"
+            return check_row(f"thickness:{index}", kind, status, target, profile, toleranceMm=tolerance,
+                             basis="Measured wall planes of a solid verified against a reconstructed FreeCAD B-Rep.")
         return shell_check(index, expected, tolerance, metrics.get("shellSections"))
     if kind in ("holeCount", "holeDiameter"):
         if kind == "holeCount" and "counterboreProfile" in metrics:
@@ -559,6 +628,16 @@ def verify_assertion(expression, phase, index, metrics, applies_to_result=True):
         check = plate_bore_check(kind, index, expected, 0.01 if hole_diameter else 0.1, metrics.get("plateBores"))
         return check_row(name, "sourceAssertion", check["status"], expression, check.get("actual"),
                          reason=check.get("reason", check.get("basis")))
+    thickness = re.fullmatch(rf"thickness\s*{identifier}\s*>=\s*{literal}\s*(?:mm)?", text, re.I)
+    if thickness and "f41Walls" in metrics:
+        profile = metrics["f41Walls"]
+        values = profile.get("thicknessesMm")
+        expected = number(thickness.group(1))
+        if values is None or expected is None:
+            return check_row(name, "sourceAssertion", "unverified", expression, reason=profile.get("reason"))
+        actual = min(values)
+        return check_row(name, "sourceAssertion", "pass" if actual + 1e-6 >= expected else "fail", expression, actual,
+                         reason="Minimum measured wall thickness of the reconstructed FreeCAD B-Rep.")
     volume = re.fullmatch(rf"volume\s*{identifier}\s*(==|>=|>|<=|<)\s*{literal}", text, re.I)
     if volume:
         operator, raw_expected = volume.groups()
@@ -610,6 +689,14 @@ def verify(path, task_id, checks, assertions):
     }
     if body_count_reason:
         metrics["bodyCountReason"] = body_count_reason
+    if task_id == "F41-printbracket":
+        if valid and len(solids) == 1:
+            try:
+                metrics["f41Walls"] = measure_f41_walls(Part, FreeCAD.Vector, solids[0])
+            except Exception as error:
+                metrics["f41Walls"] = {"reason": f"FreeCAD wall reconstruction failed ({type(error).__name__})."}
+        else:
+            metrics["f41Walls"] = {"reason": "Wall reconstruction requires one valid STEP solid."}
     if task_id == "M18-counterbore":
         if valid and len(solids) == 1:
             try:

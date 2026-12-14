@@ -140,8 +140,7 @@ A claim is listed as PASS only with a command/run in this session.
   solids and Bambu Studio generated eight G-code files with X1 Carbon/PLA
   settings. The F42 support claims matched the slicer observations. An
   independent FreeCAD follow-up measured 3 mm across 21 sections per engine
-  on the archived scripted F41 open-shell examples. The runner's F41 thickness
-  scoring remains open. [Supplemental measurement](benchmarks/f41-scripted-open-shell-2026-12-12.json)
+  on the archived scripted F41 open-shell examples. [Supplemental measurement](benchmarks/f41-scripted-open-shell-2026-12-12.json)
 - Ubuntu CI passed at `4f14a99`, including the benchmark checkpoint and lock
   regression, the native and Agent test suites, and the relocated headless
   package. [Ubuntu workflow](https://github.com/JackoPeru/Kreoda/actions/runs/48990542106)
@@ -212,6 +211,17 @@ A relocated Windows headless bundle ran the 23-tooth fixture using its own
 native core. It reopened the saved ICAD as a valid solid and verified the
 1,560-triangle glTF and its sibling buffer.
 [Local portable run](../../tmp/mission-parent-check-dec13/gear-portable-win/smoke/eval.json)
+
+## Independent F41 wall verification — 2026-12-14
+
+FreeCAD reconstructed both archived scripted 3 mm shells and measured each
+wall and floor. The scorer passed thickness and the source minimum for both
+engines. The rotated or translated orthogonal profile is supported when its
+faces remain axis-aligned. The reflected, translated L fixture passed at
+3 mm. The 2.75 mm shell met the 3 ± 0.3 mm tolerance and failed the separate
+2.8 mm KML minimum. The attached thin rib left wall compliance unverified.
+The live Forma export still failed the task's extents check.
+[Standalone FreeCAD regression](../scripts/bench-f41-thickness-test.py)
 
 ## Verdict
 

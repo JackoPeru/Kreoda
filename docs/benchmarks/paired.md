@@ -31,6 +31,13 @@ and constant-radius polygonal contours stay unmeasured. Module and flank shape
 require separate checks. Run `scripts/test-bench-m20-tooth-count.py` with
 FreeCAD's Python for the standalone controls.
 
+The F41 check derives wall thicknesses from the planar boundaries of an
+axis-aligned rectangular shell or L bracket. It confirms the reconstructed
+shape with a FreeCAD boolean comparison before scoring the measured walls.
+Other forms stay unmeasured with a reason. The task tolerance and the source
+minimum are evaluated separately. Run `scripts/bench-f41-thickness-test.py`
+with FreeCAD's Python to reproduce the controls.
+
 ## Aggregate metrics
 
 The report measures geometry, agent completion (`FINAL` on the last line of a tool-free response), and full task requirements. One failed requirement proves nonconformance. Passing requires every check in the metric to be measured and satisfied. Provider or MCP errors are unmeasured. When the agent attempt is measurable and geometry metrics are absent, the exact empty-scene export error counts as a geometry and requirement failure. Pass@1, Pass@3, and final success use 1-based attempt ordinals and the any-pass/all-measured rule. Each metric records `passed`, `eligible`, `denominator`, and `totalTasks`. Pass@3 requires a configured budget of at least three attempts.
