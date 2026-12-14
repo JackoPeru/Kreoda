@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { rescoreReport } from "./bench-compare-cad.mjs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { rescoreReport, selectTasks } from "./bench-compare-cad.mjs";
 
 const KREODA_EMPTY = JSON.stringify({ error: {
   code: "EXPORT_FAILED",
@@ -110,4 +112,11 @@ assert.deepEqual(afterPassK.results.find((result) => result.taskId === "solid").
 assert.equal(afterPassK.summary.kreoda.geometry.passAt3.passRate, 0.5);
 
 assert.throws(() => rescoreReport({ schema: "unknown", config: { taskIds: [] }, results: [] }), /paired-cad-report\/v1/);
+const taskCatalog = [{ id: "A" }, { id: "B" }, { id: "C" }];
+assert.deepEqual(selectTasks(taskCatalog, ["C", "A"]).map((task) => task.id), ["A", "C"], "selection follows catalog order");
+assert.deepEqual(selectTasks(taskCatalog, []), taskCatalog, "empty selection keeps full suite");
+assert.throws(() => selectTasks(taskCatalog, ["missing"]), { code: "ARGUMENTS", message: "unknown task id: missing" });
+const emptyOnly = spawnSync(process.execPath, [fileURLToPath(new URL("./bench-compare-cad.mjs", import.meta.url)), "--only", ",, ,"], { encoding: "utf8" });
+assert.equal(emptyOnly.status, 2);
+assert.match(emptyOnly.stdout, /"event":"argument_error","code":"ARGUMENTS","message":"--only requires at least one task id"/);
 process.stdout.write("PASS: exact engine empty-scene errors fail geometry/requirements; unavailable and unsupported outcomes stay unmeasured; measured positives and pass@k semantics preserved\n");

@@ -44,8 +44,11 @@ function parseArgs(argv) {
     }
     const value = inline ?? argv[++i];
     if (!value || value.startsWith("--")) throw new Error(`--${name} requires a value`);
-    if (name === "only") only.push(...value.split(",").map((x) => x.trim()).filter(Boolean));
-    else {
+    if (name === "only") {
+      const ids = value.split(",").map((x) => x.trim()).filter(Boolean);
+      if (!ids.length) throw new Error("--only requires at least one task id");
+      only.push(...ids);
+    } else {
       if (values[name] !== undefined) throw new Error(`--${name} may be supplied once`);
       values[name] = value;
     }
@@ -57,10 +60,6 @@ function parseArgs(argv) {
     if (!Number.isSafeInteger(parsed) || parsed <= 0) throw new Error(`--${name} must be a positive integer`);
     values[name] = parsed;
   }
-  if (values.only.some((id) => !BENCH_TASKS.some((task) => task.id === id))) {
-    const bad = values.only.find((id) => !BENCH_TASKS.some((task) => task.id === id));
-    throw new Error(`unknown task id: ${bad}`);
-  }
   if (new Set(values.only).size !== values.only.length) throw new Error("--only contains duplicate task ids");
   if (values.out && values.resume) throw new Error("--out and --resume cannot be combined");
   const slicerOptions = ["slicer-exe", "slicer-machine", "slicer-process", "slicer-filament"];
@@ -68,6 +67,14 @@ function parseArgs(argv) {
     throw new Error("slicer config requires --slicer-exe, --slicer-machine, --slicer-process, and --slicer-filament");
   }
   return values;
+}
+
+export function selectTasks(tasks, only) {
+  const taskIds = new Set(tasks.map((task) => task.id));
+  const unknown = only.find((id) => !taskIds.has(id));
+  if (unknown) throw Object.assign(new Error(`unknown task id: ${unknown}`), { code: "ARGUMENTS" });
+  const selectedIds = new Set(only);
+  return only.length ? tasks.filter((task) => selectedIds.has(task.id)) : tasks;
 }
 
 function log(event, fields = {}, level = "info") {
@@ -1108,13 +1115,15 @@ async function main() {
   catch (error) { log("argument_error", jsonLogError(Object.assign(error, { code: "ARGUMENTS" })), "error"); process.exitCode = 2; return; }
   if (options.help) { process.stdout.write(usage()); return; }
   const { BENCH_TASKS } = await import("../packages/agent/dist/bench/tasks.js");
+  let selected;
+  try { selected = selectTasks(BENCH_TASKS, options.only); }
+  catch (error) { log("argument_error", jsonLogError(error), "error"); process.exitCode = 2; return; }
   if (options.list) {
     const categories = [...new Set(BENCH_TASKS.map((task) => task.category))];
     process.stdout.write(`${JSON.stringify({ count: BENCH_TASKS.length, categories, tasks: BENCH_TASKS.map(({ id, title, category, difficulty, holdout }) => ({ id, title, category, difficulty, holdout: Boolean(holdout) })) }, null, 2)}\n`);
     return;
   }
   if (!BENCH_TASKS.length) throw Object.assign(new Error("compiled BENCH_TASKS is empty"), { code: "TASKS" });
-  const selected = options.only.length ? BENCH_TASKS.filter((task) => options.only.includes(task.id)) : BENCH_TASKS;
   const prepared = await setup(options);
   const release = await acquireRunLock(prepared.settings.runRoot);
   try {
