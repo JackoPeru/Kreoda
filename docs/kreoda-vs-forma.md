@@ -212,8 +212,10 @@ The source report SHA-256 is
 The derived report SHA-256 is
 `0b6d3a3995e36fcfd288ecaeb9255cbbdd808de526000d8421c6326ef87ecfc5`.
 
-On December 14 at 08:10 UTC, a restart from the saved checkpoint received
-HTTP 429 for the next gearbox candidate. The original run stayed at 298/300.
+On December 14 at 08:10 and 08:40 UTC, restarts from the saved checkpoint
+received HTTP 429 for the next gearbox candidate. The original run stayed at
+298/300. The server's model catalog responded at 08:29 UTC and listed the
+configured model.
 The prespecified eight-task follow-up started separately at 08:23 UTC with
 CAD source `893d7ee`, runner argument fix `593a531`, the same model, three
 turns, temperature zero and 1,024 tokens per turn. Its first request, for
@@ -288,6 +290,14 @@ mid-height trace sampled the three byte-identical Forma STEP outlines every
 from 21.493 to 26.000 mm. Pitch geometry and tooth profile remain open.
 The supplemental trace SHA-256 is
 `44f377f5b019881f5cc1387c283d8ba4ac46abaa7168c037669a5f24d2a472a2`.
+The verifier now includes a tooth-count check for M20 in the geometry score.
+FreeCAD counted 24 radial peaks across three sections in a Kreoda reference,
+its rotated and translated copy, and the archived Forma STEP. The 23-tooth
+control and smooth ring failed. Two constant-radius polygons stayed unmeasured
+even though their 24 sides could produce 24 crossings. The archived Forma
+STEP still failed the independent bore check. The module and tooth-flank
+geometry require separate measurements.
+Score verification SHA-256 `23cd8184816a650a92c91e8e6409b8f1fac4c1f124dcde03841373b4899f04e1`.
 The earlier bore measurement report
 SHA-256 is `943172B6603C6D57DE21EBBDDA2913089FF7D854E446D2A16C363CF7B5B0EE39`.
 Replaying the eight stored STEP exports with the updated verifier produced a

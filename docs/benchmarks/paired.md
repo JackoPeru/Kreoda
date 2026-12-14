@@ -24,6 +24,13 @@ the bolt circle from the flange's section centroid, with no fixed angular
 orientation. Run `scripts/bench-m17-flange-test.py` with FreeCAD's Python for
 the translated and rotated flange and the wrong-circle, blind and wrong-diameter controls.
 
+The M20 gear check counts radial peaks on the external contour at three
+interior heights. It uses 0.1 mm sampling and three thresholds per section.
+The tooth-count result feeds geometry scoring. Smooth rings fail the count
+and constant-radius polygonal contours stay unmeasured. Module and flank shape
+require separate checks. Run `scripts/test-bench-m20-tooth-count.py` with
+FreeCAD's Python for the standalone controls.
+
 ## Aggregate metrics
 
 The report measures geometry, agent completion (`FINAL` on the last line of a tool-free response), and full task requirements. One failed requirement proves nonconformance. Passing requires every check in the metric to be measured and satisfied. Provider or MCP errors are unmeasured. When the agent attempt is measurable and geometry metrics are absent, the exact empty-scene export error counts as a geometry and requirement failure. Pass@1, Pass@3, and final success use 1-based attempt ordinals and the any-pass/all-measured rule. Each metric records `passed`, `eligible`, `denominator`, and `totalTasks`. Pass@3 requires a configured budget of at least three attempts.

@@ -24,6 +24,11 @@ PLATES = {
 }
 # Centered through-bores share section checks without plate-overlap fixtures.
 CENTERED_BORE_FIXTURES = {"M16-bushing": 12, "M20-gear": 8}
+M20_TOOTH_COUNT = 24
+M20_TOOTH_SECTIONS = (0.25, 0.50, 0.75)
+M20_RADIAL_THRESHOLDS = (0.35, 0.50, 0.65)
+M20_RADIAL_SAMPLE_SPACING_MM = 0.1
+M20_SMOOTH_CONTOUR_TOLERANCE_MM = 1e-4
 COUNTERBORE_PROFILE = {"throughDiameterMm": 5.0, "counterboreDiameterMm": 10.0, "depthMm": 6.0}
 
 
@@ -238,6 +243,106 @@ def measure_plate_bores(part, vector, solid, holes, datum=None):
                    "equivalentDiametersMm": sample, "throughProbeOverlapMm3": probe}
                   for (x, y, diameter), sample, probe in zip(holes, samples, probes)],
     }
+
+
+def constant_radius_polygonal_contour(wire, center):
+    edges = list(wire.Edges)
+    if len(edges) < 12 or any(type(edge.Curve).__name__ != "Line" for edge in edges):
+        return False
+    radii = [math.hypot(vertex.Point.x - center[0], vertex.Point.y - center[1])
+             for edge in edges for vertex in edge.Vertexes]
+    return bool(radii) and max(radii) - min(radii) <= max(1e-4, max(radii) * 1e-5)
+
+
+def measure_m20_tooth_count(part, vector, solid):
+    basis = ("Outer-loop area centroid; closed FreeCAD Z sections at 25%, 50%, and 75%; "
+             "wire.discretize(Distance=0.1 mm); cyclic low-to-high radial crossings at normalized "
+             "thresholds 0.35, 0.50, and 0.65. Counts radial peaks only; module, flank, pressure angle, "
+             "and full gear profile are not established.")
+    sections = []
+
+    def unverified(reason):
+        return {"status": "unverified", "expectedToothCount": M20_TOOTH_COUNT,
+                "sectionMeasurements": sections, "reason": reason, "basis": basis}
+
+    try:
+        box = solid.BoundBox
+        if box.ZLength <= 0:
+            return unverified("The STEP solid has no usable Z interval for interior sections.")
+        for fraction in M20_TOOTH_SECTIONS:
+            z = box.ZMin + box.ZLength * fraction
+            loops = solid.slice(vector(0, 0, 1), z)
+            if not loops or any(not loop.isClosed() for loop in loops):
+                sections.append({"zMm": z, "sectionLoopCount": len(loops or [])})
+                return unverified("An interior Z section is missing or not closed.")
+            if len(loops) != 2:
+                sections.append({"zMm": z, "sectionLoopCount": len(loops)})
+                return unverified("Each M20 section must resolve to one outer contour and one contained bore loop.")
+            loop_faces = sorted(((loop, part.Face(loop)) for loop in loops),
+                                key=lambda item: item[1].Area, reverse=True)
+            outer_wire, outer_face = loop_faces[0]
+            inner_face = loop_faces[1][1]
+            center = (outer_face.CenterOfMass.x, outer_face.CenterOfMass.y)
+            if (outer_face.Area <= inner_face.Area
+                    or not outer_face.isInside(inner_face.CenterOfMass, 1e-6, True)):
+                sections.append({"zMm": z, "sectionLoopCount": len(loops), "outerLoopAreaMm2": outer_face.Area,
+                                 "innerLoopAreaMm2": inner_face.Area, "outerCentroidMm": list(center)})
+                return unverified("Section loops do not establish one outside contour containing one bore loop.")
+            points = list(outer_wire.discretize(Distance=M20_RADIAL_SAMPLE_SPACING_MM))
+            if len(points) > 1 and (points[0] - points[-1]).Length <= 1e-8:
+                points.pop()
+            if len(points) < 128:
+                sections.append({"zMm": z, "sampleCount": len(points), "outerLoopEdgeCount": len(outer_wire.Edges)})
+                return unverified("Outer contour has too few arc-length samples to resolve tooth peaks.")
+            radii = [math.hypot(point.x - center[0], point.y - center[1]) for point in points]
+            low, high = min(radii), max(radii)
+            span = high - low
+            threshold_counts = {
+                str(threshold): sum(1 for index, value in enumerate(radii)
+                    if value < low + span * threshold <= radii[(index + 1) % len(radii)])
+                for threshold in M20_RADIAL_THRESHOLDS
+            }
+            sample = {"zMm": z, "outerCentroidMm": list(center), "outerLoopAreaMm2": outer_face.Area,
+                      "outerLoopEdgeCount": len(outer_wire.Edges), "sampleCount": len(points),
+                      "radialRangeMm": span, "thresholdCrossings": threshold_counts}
+            if span <= M20_SMOOTH_CONTOUR_TOLERANCE_MM:
+                if all(type(edge.Curve).__name__ == "Circle" for edge in outer_wire.Edges):
+                    sample.update({"classification": "smooth circular contour",
+                                   "thresholdCrossings": {str(t): 0 for t in M20_RADIAL_THRESHOLDS},
+                                   "radialPeakCount": 0})
+                    sections.append(sample)
+                    continue
+                sections.append(sample)
+                return unverified("Radial contour range is below the resolution needed to distinguish teeth from numerical noise.")
+            if constant_radius_polygonal_contour(outer_wire, center):
+                sample["classification"] = "constant-radius polygonal faceting"
+                sections.append(sample)
+                return unverified("A constant-radius polygonal outer contour can produce 24 crossings without establishing gear teeth.")
+            counts = set(threshold_counts.values())
+            if len(counts) != 1:
+                sample["classification"] = "threshold disagreement"
+                sections.append(sample)
+                return unverified("Radial crossing counts disagree across thresholds.")
+            sample.update({"classification": "radial contour", "radialPeakCount": counts.pop()})
+            sections.append(sample)
+    except Exception as error:
+        return unverified(f"FreeCAD section measurement failed ({type(error).__name__}).")
+
+    counts = {section["radialPeakCount"] for section in sections}
+    if len(counts) != 1:
+        return unverified("Radial peak counts disagree across interior Z sections.")
+    count = counts.pop()
+    return {"status": "pass" if count == M20_TOOTH_COUNT else "fail", "expectedToothCount": M20_TOOTH_COUNT,
+            "toothCount": count, "sectionMeasurements": sections,
+            **({} if count == M20_TOOTH_COUNT else {"reason": f"Measured {count} stable radial peaks; expected {M20_TOOTH_COUNT}."}),
+            "basis": basis}
+
+
+def m20_tooth_count_check(measurement):
+    if measurement is None:
+        measurement = {"status": "unverified", "reason": "M20 tooth-count measurement was unavailable."}
+    return check_row("toothCount", "toothCount", measurement["status"], M20_TOOTH_COUNT, measurement,
+                     reason=measurement.get("reason"), basis=measurement.get("basis"))
 
 
 def plate_bore_check(kind, index, expected, tolerance, measurement):
@@ -513,6 +618,13 @@ def verify(path, task_id, checks, assertions):
                 metrics["counterboreProfile"] = {"status": "unverified", "reason": f"FreeCAD profile measurement failed ({type(error).__name__})."}
         else:
             metrics["counterboreProfile"] = {"status": "unverified", "reason": "M18 profile measurement requires one valid STEP solid."}
+    if task_id == "M20-gear":
+        if valid and len(solids) == 1:
+            metrics["m20ToothCount"] = measure_m20_tooth_count(Part, FreeCAD.Vector, solids[0])
+        else:
+            metrics["m20ToothCount"] = {"status": "unverified", "expectedToothCount": M20_TOOTH_COUNT,
+                                         "reason": "M20 tooth-count measurement requires one valid STEP solid.",
+                                         "basis": "FreeCAD imported STEP B-Rep; section and radial-profile evidence unavailable."}
     if valid and len(solids) == 1:
         reference = compare_reference(Part, FreeCAD.Vector, solids[0], task_id)
         if reference:
@@ -564,6 +676,8 @@ def verify(path, task_id, checks, assertions):
                 Part, FreeCAD.Vector, shells[0].removeSplitter(), task_id in RECTANGULAR_SHELLS
             )
     rows = [check_row("geometry", "geometry", "pass" if valid else "fail", "valid nonempty solid B-Rep", {"valid": valid, "solidCount": len(solids)})]
+    if task_id == "M20-gear":
+        rows.append(m20_tooth_count_check(metrics.get("m20ToothCount")))
     rows.extend(verify_check(check, index + 1, metrics) for index, check in enumerate(checks if isinstance(checks, list) else []))
     assertion_rows = []
     for phase in ("source", "edit"):

@@ -593,7 +593,7 @@ function checkRequirements(task, verification, editCheck, nativeExport, printAna
   return requirementsWithEmptySceneFailure(req, agent, verification, engine, harnessExport);
 }
 
-const GEOMETRY_CHECK_KINDS = new Set(["geometry", "bbox", "volume", "volumeRel", "valid", "bodies", "clearance", "noInterference", "thickness", "holeCount", "holeDiameter"]);
+const GEOMETRY_CHECK_KINDS = new Set(["geometry", "bbox", "volume", "volumeRel", "valid", "bodies", "clearance", "noInterference", "thickness", "holeCount", "holeDiameter", "toothCount"]);
 const UNMEASURED_AGENT_STATUSES = new Set(["mcp_error", "mcp_timeout", "provider_error", "provider_rate_limit", "timeout"]);
 const EMPTY_SCENE_MESSAGE = "EXPORT_FAILED: nothing to export: the document has no solids";
 
