@@ -68,7 +68,7 @@ KML codes: KML_PARSE, KML_TYPE, KML_UNDEFINED, KML_SELECTOR_EMPTY, KML_SELECTOR_
 Quality codes: GEOM_BREP_INVALID, GEOM_MESH_NON_MANIFOLD, GEOM_INTERFERENCE, GEOM_WALL_TOO_THIN, PRINT_BED_EXCEEDED, PRINT_OVERHANG, PRINT_WALL_TOO_THIN, PRINT_UNSTABLE, EXPORT_*.
 A failed mandatory assertion rolls the whole call back.`,
   components: `PARAMETRIC GENERATORS (composed from typed B-Rep operations)
-gear(module,teeth,thickness,bore=0,pressureAngle=20): exact pitch/root/tip radii; trapezoidal tooth approximation is declared.
+gear(module,teeth,thickness,bore=0,pressureAngle=20): spur gear with a centred bore and pressure-angle-dependent straight tooth segments at nominal root, pitch and tip radii.
 bearing_seat(od,id,width,plate=,thickness=): cylindrical pocket + through bore (nominal fit).
 dovetail(width,height,depth,neck=): block with trapezoidal cutter.
 snap_hook(length,base=,height=,hook=,thickness=): cantilever profile; no strain simulation.

@@ -197,6 +197,17 @@ FreeCAD profile is `(2,3)`, `(56,3)`, `(56,26)`, `(35,26)`, `(35,41)`,
 `526cc0bf289e893eaf791babc4ca780c6b67bc9a9471b08e50a370c371eb3542`.
 [Local measurement report](../../tmp/ai-first-audit-20261205/interop-obj-gltf-dec13/independent-freecad.json)
 
+## Gear follow-up — 2026-12-14
+
+FreeCAD 1.1.1 measured 24 tooth tips on each module-2 STEP gear. At 15° and
+25°, the tip chords measured 1.750270 mm and 1.058536 mm. Both matched the
+calculated chords. The default profile and explicit 20° profile coincided.
+The 23-tooth fixture's 8 mm bore was concentric within 0.000001 mm, compared
+with the previous 0.04194 mm offset. The updated Agent and kernel suites
+passed 78/78 and 50/50, including both kernel holdouts. The profile uses
+straight segments between the calculated stations.
+[Local measurement report](../../tmp/mission-parent-check-dec13/gear-pressure-green/independent-freecad.json)
+
 ## Verdict
 
 - **GO** for the implemented headless AI layer: KML, transacted B-Rep modelling,

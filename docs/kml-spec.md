@@ -264,8 +264,11 @@ generates CPU PNGs without a GPU or Electron. Recognised options include
 These are original parametric generators composed from the same typed
 operations, not static models:
 
-- `gear(module, teeth, thickness, bore=0, pressureAngle=20)` — exact
-  pitch/root/tip radii; trapezoidal flanks (declared approximation).
+- `gear(module, teeth, thickness, bore=0, pressureAngle=20)` — spur gear with
+  a concentric bore. The pressure angle in degrees controls the tooth width
+  at the nominal root, pitch and tip radii. Straight segments approximate the
+  flanks and the transition below the base circle. A profile requires positive
+  tip width and a gap between adjacent teeth at the root. [Tooth-width formula](https://mechanics.ju.se/MachineElements/spur-gears.html#tooth-thickness)
 - `dovetail(width, height, depth, neck=)` — block with a trapezoidal cutter.
 - `bearing_seat(od, id, width, plate=, thickness=)` — pocket + through bore.
 - `snap_hook(length, base=, height=, hook=, thickness=)` — box-built cantilever.

@@ -693,7 +693,10 @@ export class KmlRuntime {
       const bore = kw["bore"] !== undefined ? num(kw["bore"], "gear bore", at) : 0;
       const pressureAngle = kw["pressureAngle"] !== undefined ? num(kw["pressureAngle"], "pressure angle", at) : 20;
       if (module <= 0 || teeth < 6 || teeth > 400 || thickness <= 0) throw new KmlRuntimeError("KML_GEAR", "gear needs module>0, 6<=teeth<=400, thickness>0", at.line, at.column);
-      const points = involuteGearPolygon(module, teeth, pressureAngle);
+      if (pressureAngle <= 0 || pressureAngle >= 90) {
+        throw new KmlRuntimeError("KML_GEAR", "pressureAngle must be between 0 and 90 degrees, exclusive", at.line, at.column);
+      }
+      const points = gearOutline(module, teeth, pressureAngle, at);
       const sketchId = await this.createRawSketch(symbol, points, "XY", at);
       const solidId = await this.extrudeSketch(sketchId, thickness, symbol, at);
       let tip = solidId;
@@ -701,17 +704,19 @@ export class KmlRuntime {
         const faces = await this.session.query<{ faces: EntitySummary[] }>("findFaces", { featureId: solidId, surfaceType: "plane" });
         const top = faces.faces.sort((a, b) => (b.centroidMm?.[2] ?? 0) - (a.centroidMm?.[2] ?? 0))[0];
         if (!top) throw new KmlRuntimeError("KML_GEAR", "gear top face not found for the bore", at.line, at.column);
-        const frame = await faceFrameExtents(this.session, solidId, top.persistentId);
+        const frame = await this.session.faceInfo(solidId, top.role);
+        const [originX, originY] = frame.originMm;
         const boreId = uniqueId(symbol, "bore", this.usedIds);
         await this.session.command(COMMAND.CreateHole, {
           featureId: boreId, targetId: solidId, faceRole: top.role,
-          xMm: frame.centerX, yMm: frame.centerY, diameterMm: bore,
+          xMm: -(originX * frame.xAxis[0] + originY * frame.xAxis[1]),
+          yMm: -(originX * frame.yAxis[0] + originY * frame.yAxis[1]), diameterMm: bore,
           depthMode: "throughAll", depthMm: 0,
         });
         this.remember(boreId, "Hole", { diameterMm: bore, depthMm: 0 });
         tip = boreId;
       }
-      this.warnings.push("gear: trapezoidal tooth flanks (declared approximation of an involute profile); pitch/root/tip radii are exact");
+      this.warnings.push("gear: straight segments approximate the tooth profile at the nominal root, pitch and tip radii");
       return this.finishGenerated(symbol, tip, tip === solidId ? "Extrude" : "Hole", [sketchId, solidId, ...(tip !== solidId ? [tip] : [])]);
     }
     if (name === "dovetail") {
@@ -2001,27 +2006,34 @@ function findReturn(body: Statement[]): Extract<Statement, { kind: "return" }> |
   return undefined;
 }
 
-/** Printable external gear outline: exact pitch/root/tip radii, trapezoidal
- * flanks. This is a declared approximation, never presented as involute. */
-function involuteGearPolygon(moduleMm: number, teeth: number, pressureAngleDeg: number): [number, number][] {
-  const r = (moduleMm * teeth) / 2;
-  const addendum = moduleMm;
-  const dedendum = 1.25 * moduleMm;
-  const ra = r + addendum;
-  const rf = Math.max(moduleMm * 0.5, r - dedendum);
-  const pa = (pressureAngleDeg * Math.PI) / 180;
-  const base = r * Math.cos(pa);
+/** Straight tooth segments between the nominal root, pitch and tip radii. */
+function gearOutline(moduleMm: number, teeth: number, pressureAngleDeg: number, at: Expr): [number, number][] {
+  const pitch = (moduleMm * teeth) / 2;
+  const tip = pitch + moduleMm;
+  const root = pitch - 1.25 * moduleMm;
+  const pressureAngle = (pressureAngleDeg * Math.PI) / 180;
+  const base = pitch * Math.cos(pressureAngle);
   const step = (2 * Math.PI) / teeth;
+  const pitchHalfAngle = step / 4;
+  const involute = (angle: number) => Math.tan(angle) - angle;
+  const baseHalfAngle = pitchHalfAngle + involute(pressureAngle);
+  // The portion below the base circle continues at the base circle's angle.
+  const halfAngleAt = (radius: number) => baseHalfAngle - involute(Math.acos(base / Math.max(radius, base)));
+  const tipHalfAngle = halfAngleAt(tip);
+  const rootHalfAngle = halfAngleAt(root);
+  if (!(tipHalfAngle > 0 && rootHalfAngle < step / 2)) {
+    throw new KmlRuntimeError("KML_GEAR", "this pressure angle and tooth count need a positive tip width and a gap at the root", at.line, at.column);
+  }
   const points: [number, number][] = [];
   for (let i = 0; i < teeth; i++) {
     const c = i * step;
     const pairs: [number, number][] = [
-      [c - 0.45 * step, Math.max(rf, Math.min(base, rf))],
-      [c - 0.30 * step, r],
-      [c - 0.16 * step, ra],
-      [c + 0.16 * step, ra],
-      [c + 0.30 * step, r],
-      [c + 0.45 * step, rf],
+      [c - rootHalfAngle, root],
+      [c - pitchHalfAngle, pitch],
+      [c - tipHalfAngle, tip],
+      [c + tipHalfAngle, tip],
+      [c + pitchHalfAngle, pitch],
+      [c + rootHalfAngle, root],
     ];
     for (const [a, radius] of pairs) points.push([radius * Math.cos(a), radius * Math.sin(a)]);
   }

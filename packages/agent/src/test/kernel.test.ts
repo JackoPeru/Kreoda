@@ -461,6 +461,58 @@ test("export verifies glTF sidecar and GLB, and rejects missing or empty sidecar
   }
 });
 
+test("KML gear uses the pressure angle and centres the bore for odd tooth counts", async () => {
+  const { w, dir } = tempWorkspace();
+  try {
+    await w.open();
+    const result = await w.evaluate(`
+gear15 = gear(module=2, teeth=24, thickness=10, pressureAngle=15)
+gear25 = gear(module=2, teeth=24, thickness=10, pressureAngle=25)
+odd = gear(module=2, teeth=23, thickness=10, bore=8)
+assert valid(gear15)
+assert valid(gear25)
+assert valid(odd)
+`, { strict: true, save: true });
+    assert.equal(result.ok, true, JSON.stringify(result.error));
+
+    const snapshot = await w.current.snapshot();
+    async function tipHalfAngle(featureId: string): Promise<number> {
+      const extrusion = snapshot.features.find((feature) => feature.featureId === featureId);
+      assert.equal(extrusion?.type, "Extrude");
+      const { sketch } = await w.current.command(COMMAND.RequestSketch, { featureId: extrusion!.dependsOn[0] });
+      const { points } = (sketch as { model: { points: { x: number; y: number }[] } }).model;
+      const angles = points.filter(({ x, y }) => Math.abs(Math.hypot(x, y) - 26) < 1e-6)
+        .map(({ x, y }) => Math.atan2(y, x));
+      assert.equal(angles.length, 48);
+      return Math.min(...angles.filter((angle) => angle > 0));
+    }
+
+    assert.ok(Math.abs(await tipHalfAngle(result.symbols.gear15!.featureId) - 0.0336654) < 1e-6);
+    assert.ok(Math.abs(await tipHalfAngle(result.symbols.gear25!.featureId) - 0.0203579) < 1e-6);
+
+    const { faces } = await w.current.query<{ faces: { radiusMm: number; centroidMm: number[] }[] }>("findFaces", {
+      featureId: result.symbols.odd!.featureId, surfaceType: "cylinder",
+    });
+    assert.equal(faces.length, 1);
+    assert.equal(faces[0]!.radiusMm, 4);
+    assert.ok(Math.hypot(...faces[0]!.centroidMm.slice(0, 2)) < 1e-6);
+
+    const projectPath = join(dir, "model.icad");
+    const before = readFileSync(projectPath);
+    const revision = (await w.current.snapshot()).revision;
+    for (const [teeth, angle] of [[24, 90], [6, 35], [80, 35]]) {
+      const invalid = await w.evaluate(`invalid = gear(module=2, teeth=${teeth}, thickness=10, pressureAngle=${angle})`, { strict: true, save: true });
+      assert.equal(invalid.error?.code, "KML_GEAR");
+      assert.equal(invalid.committed, false);
+      assert.equal((await w.current.snapshot()).revision, revision);
+      assert.deepEqual(readFileSync(projectPath), before);
+    }
+  } finally {
+    await w.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("KML thread lowers to the native swept helical thread", async () => {
   const { w, dir } = tempWorkspace();
   try {
