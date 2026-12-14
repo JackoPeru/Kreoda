@@ -176,6 +176,10 @@ Edges: `edges.all`, `edges.vertical`, `edges.horizontal`, `edges.outer`,
 `edges.inner`, `edges.circular`, `edges.linear`, `edges.top`, `edges.bottom`,
 `edges.parallel_to(axis.z)`.
 Terms chain: `edges.vertical.outer`.
+Direction calls take an axis by position or with `axis=`. Parallel comparisons
+include opposite directions. Face calls use planar normals and edge calls use
+straight edge directions. For a directional filter after a preset, use
+`edges.linear.parallel_to(axis.z)`.
 
 Holes: `holes(d=6)` resolves Hole/HolePattern features on the current body and
 returns their feature data; it is intended for assertions and counts, not as an

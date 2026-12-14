@@ -212,15 +212,16 @@ The source report SHA-256 is
 The derived report SHA-256 is
 `0b6d3a3995e36fcfd288ecaeb9255cbbdd808de526000d8421c6326ef87ecfc5`.
 
-On December 14 at 08:10 and 08:40 UTC, restarts from the saved checkpoint
+On December 14 at 08:10, 08:40 and 13:52 UTC, restarts from the saved checkpoint
 received HTTP 429 for the next gearbox candidate. The original run stayed at
 298/300. The server's model catalog responded at 08:29 UTC and listed the
 configured model.
 The prespecified eight-task follow-up started separately at 08:23 UTC with
 CAD source `893d7ee`, runner argument fix `593a531`, the same model, three
 turns, temperature zero and 1,024 tokens per turn. Its first request, for
-P02-cylinder, also received HTTP 429 before any CAD tool call. All 16 follow-up
-candidates remain pending. The checkpoint accepts a resume with the same
+P02-cylinder, also received HTTP 429 before any CAD tool call. The continuation
+at 08:54 UTC received the same response. All 16 follow-up candidates remain
+pending. The checkpoint accepts a resume with the same
 runner and runtime inputs.
 Follow-up report SHA-256 `b942eddf9216cb57965ffe6d6cbeb03e5b1978b08d5b2e60b2e71d0aff827444`.
 
@@ -247,6 +248,15 @@ including an 8 → 10 mm hole edit on one feature ID. The MCP schemas remain
 at 999 proxy tokens. This replay measures documentation coverage.
 Trace audit SHA-256 `DEBFF1BD4400DF3E82A05238C2E2F24D0638FEE718766A973A6E1EE4163DF88F`.
 Catalog replay SHA-256 `CD0024CDE06A087DC5DCD73B5FF4B55A17859BA17336CACCF87898B431467CB4`.
+
+A separate replay restored compilation for seven archived programs from four
+non-holdout tasks by enabling the documented `parallel_to` selectors. Real
+OCCT verified the positive box, cylinder and fillet controls. The seven
+archived programs still encountered runtime errors, including four instance
+failures, on fresh copies. Agent and geometry success rates for the stored
+benchmark remain based on its pinned runtime.
+Compiler replay SHA-256 `524fc421c009e0314f5d486baca5966d6c5b3d81e1abceb0f9f4c6c4a4d8fbb4`.
+Native replay SHA-256 `b0dd6b4a3865fabbbf37e0924cfa7025e16d69c1eb03a614457f43508e6aba6b`.
 
 Bambu Studio generated six verified nonempty G-code files in the live run.
 It sliced the Forma F41 artifact and one independently verified F42 solid per

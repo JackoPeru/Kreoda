@@ -9,6 +9,7 @@ import { KmlDiagnostic } from "./syntax.js";
 import {
   compactEntity,
   faceFrameExtents,
+  isDirectionalSelectorTerm,
   makeSelector,
   resolveSelector,
   SelectorError,
@@ -575,15 +576,17 @@ export class KmlRuntime {
   }
 
   private async selectorFromCall(expr: Extract<Expr, { kind: "call" }>, scope: Scope): Promise<Selector> {
-    const [root, preset] = expr.callee.split(".") as ["faces" | "edges" | "holes", string | undefined];
+    const [root, ...presets] = expr.callee.split(".") as ["faces" | "edges" | "holes", ...string[]];
+    const preset = presets.at(-1);
+    const directional = isDirectionalSelectorTerm(root, preset);
     const terms: (string | { name: string; args: unknown[]; kwargs: Record<string, unknown> })[] = [];
-    if (preset) {
+    for (const term of directional ? presets.slice(0, -1) : presets) {
       const valid =
-        (root === "faces" && PRESET_FACE_TERMS.has(preset)) ||
-        (root === "edges" && PRESET_EDGE_TERMS.has(preset)) ||
-        (root === "holes" && ["through", "blind", "all"].includes(preset));
+        (root === "faces" && PRESET_FACE_TERMS.has(term)) ||
+        (root === "edges" && PRESET_EDGE_TERMS.has(term)) ||
+        (root === "holes" && ["through", "blind", "all"].includes(term));
       if (!valid) throw new KmlRuntimeError("KML_SELECTOR", `unknown selector ${expr.callee}`, expr.line, expr.column);
-      terms.push(preset);
+      terms.push(term);
     }
     const rawArgs = await this.evalArgs(expr, scope);
     const args = rawArgs.map((a) => (isAxis(a) ? a.vector : plainValue(a)));
@@ -592,7 +595,7 @@ export class KmlRuntime {
       const value = await this.eval(rawValue, scope);
       kwargs[k] = isAxis(value) ? value.vector : plainValue(value);
     }
-    if (args.length || Object.keys(kwargs).length) {
+    if (directional || args.length || Object.keys(kwargs).length) {
       const name = preset ?? "filter";
       terms.push({ name, args, kwargs });
     }

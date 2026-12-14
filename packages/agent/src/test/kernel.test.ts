@@ -701,3 +701,45 @@ test("semantic selectors resolve persistent topology", async () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("KML direction selectors use plane normals and straight edge directions", async () => {
+  const { w, dir } = tempWorkspace();
+  const cylinder = tempWorkspace();
+  try {
+    await w.open();
+    const report = await w.evaluate(`
+body = box(40, 30, 20)
+assert count(edges.linear.parallel_to(axis = [0, 0, -1])) == 4
+assert count(faces.planar.parallel_to(axis.z)) == 2
+assert count(faces.perpendicular_to(axis = axis.z)) == 4
+`, { strict: true, save: true });
+    assert.equal(report.ok, true, JSON.stringify(report.error ?? report.asserts));
+    assert.equal(report.asserts.length, 3);
+
+    await cylinder.w.open();
+    const round = await cylinder.w.evaluate("body = cylinder(5, 12)\nassert count(edges.parallel_to(axis.z)) == 1");
+    assert.equal(round.ok, true, JSON.stringify(round.error ?? round.asserts));
+
+    const file = join(dir, "model.icad");
+    const before = readFileSync(file);
+    const revision = (await w.current.snapshot()).revision;
+    const zero = await w.evaluate(`
+set body.width = 45
+assert count(faces.parallel_to([0, 0, 0])) == 2
+`, { strict: true, incremental: true, save: true });
+    assert.equal(zero.error?.code, "KML_ASSERT_FAILED");
+    assert.match(zero.asserts[0]?.message ?? "", /requires a finite nonzero axis/);
+    assert.equal(zero.committed, false);
+    assert.equal((await w.current.snapshot()).revision, revision);
+    assert.deepEqual(readFileSync(file), before);
+
+    const absent = await w.evaluate("assert count(edges.parallel_to()) == 4", { incremental: true });
+    assert.equal(absent.compile.diagnostics[0]?.code, "KML_SELECTOR");
+    assert.equal(absent.committed, false);
+  } finally {
+    await w.close();
+    await cylinder.w.close();
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(cylinder.dir, { recursive: true, force: true });
+  }
+});

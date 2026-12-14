@@ -1,3 +1,4 @@
+import { isDirectionalSelectorTerm } from "../geometry/selectors.js";
 import { KmlDiagnostic, parseKml, type Expr, type KmlProgram, type Statement } from "./syntax.js";
 
 export interface Diagnostic {
@@ -40,8 +41,8 @@ const METRICS = new Set([
 ]);
 const SCALARS = new Set(["min", "max", "abs", "round", "floor", "ceil", "sqrt", "sin", "cos", "tan", "rad", "deg", "pow", "str", "len"]);
 const GENERATORS = new Set(["gear", "dovetail", "snap_fit", "snap_hook", "hinge", "bearing_seat", "threaded_hole", "threaded_rod", "threaded_nut"]);
-const FACE_TERMS = new Set(["top", "bottom", "side", "planar", "cylindrical", "spherical", "conical", "toric"]);
-const EDGE_TERMS = new Set(["vertical", "horizontal", "outer", "inner", "circular", "linear", "all"]);
+const FACE_TERMS = new Set(["top", "bottom", "side", "planar", "cylindrical", "spherical", "conical", "toric", "all"]);
+const EDGE_TERMS = new Set(["vertical", "horizontal", "outer", "inner", "circular", "linear", "top", "bottom", "all"]);
 const EXPORT_FORMATS = new Set(["icad", "step", "stp", "stl", "3mf", "obj", "gltf", "glb"]);
 
 /**
@@ -128,11 +129,16 @@ export function compileKml(source: string): CompileResult {
       }
       case "call": {
         const name = expr.callee;
-        const root = name.split(".")[0]!;
+        const [root, ...presets] = name.split(".");
         if (root === "faces" || root === "edges" || root === "holes") {
-          const preset = name.split(".")[1];
-          if (preset && root === "faces" && !FACE_TERMS.has(preset)) warn("KML_SELECTOR", `unknown face selector .${preset}`, expr, "error");
-          if (preset && root === "edges" && !EDGE_TERMS.has(preset)) warn("KML_SELECTOR", `unknown edge selector .${preset}`, expr, "error");
+          const directional = isDirectionalSelectorTerm(root, presets.at(-1));
+          for (const preset of directional ? presets.slice(0, -1) : presets) {
+            if (root === "faces" && !FACE_TERMS.has(preset)) warn("KML_SELECTOR", `unknown face selector .${preset}`, expr, "error");
+            if (root === "edges" && !EDGE_TERMS.has(preset)) warn("KML_SELECTOR", `unknown edge selector .${preset}`, expr, "error");
+          }
+          if (directional && (expr.args.length + expr.kwargs.length !== 1 || expr.kwargs.some((arg) => arg.name !== "axis"))) {
+            warn("KML_SELECTOR", `${name} requires exactly one axis, e.g. axis.z`, expr, "error");
+          }
           for (const a of expr.args) checkExpr(a, scope, depth + 1);
           for (const k of expr.kwargs) checkExpr(k.value, scope, depth + 1);
           return;

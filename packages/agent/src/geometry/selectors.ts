@@ -66,6 +66,11 @@ export function makeSelector(family: "faces" | "edges" | "holes", terms: Term[] 
   } as Selector;
 }
 
+export function isDirectionalSelectorTerm(family: string, name: string | undefined): boolean {
+  return (family === "faces" && (name === "parallel_to" || name === "perpendicular_to")) ||
+    (family === "edges" && name === "parallel_to");
+}
+
 const norm = (v: readonly number[]): number => Math.hypot(v[0] ?? 0, v[1] ?? 0, v[2] ?? 0);
 const dot = (a: readonly number[], b: readonly number[]): number => (a[0]! * b[0]!) + (a[1]! * b[1]!) + (a[2]! * b[2]!);
 const isParallel = (a: readonly number[] | undefined, b: readonly number[], tol = 1e-3): boolean => {
@@ -105,6 +110,7 @@ export async function resolveSelector(ctx: SelectorContext, selector: Selector):
   const filters: Record<string, unknown> = { featureId: ctx.featureId };
   const terms = selector.terms.filter((t): t is Extract<Term, object> => typeof t !== "string");
   const names = new Set(selector.terms.filter((t): t is string => typeof t === "string"));
+  const directions: { axis: number[]; perpendicular: boolean }[] = [];
 
   if (selector.family === "faces") {
     if (names.has("planar")) filters["surfaceType"] = "plane";
@@ -119,14 +125,14 @@ export async function resolveSelector(ctx: SelectorContext, selector: Selector):
 
   for (const term of terms) {
     const key = term.name;
-    if (key === "parallel_to" || key === "perpendicular_to") {
+    if (isDirectionalSelectorTerm(selector.family, key)) {
       const axis = term.args[0] ?? term.kwargs["axis"];
-      if (!Array.isArray(axis) || axis.length !== 3) {
-        throw new SelectorError("SELECTOR_BAD_ARG", `${selector.raw}: ${key} requires an axis, e.g. axis.z`);
+      if (!Array.isArray(axis) || axis.length !== 3 || !axis.every((v) => typeof v === "number" && Number.isFinite(v)) || !axis.some((v) => v !== 0)) {
+        throw new SelectorError("SELECTOR_BAD_ARG", `${selector.raw}: ${key} requires a finite nonzero axis, e.g. axis.z`);
       }
-      if (key === "parallel_to") filters["normal"] = axis;
-      // perpendicular_to is post-filtered below (native normal matching is
-      // parallel-only).
+      const scale = Math.max(...axis.map(Math.abs));
+      directions.push({ axis: axis.map((v) => v / scale), perpendicular: key === "perpendicular_to" });
+      continue;
     }
     // Filters may be attached to a preset call: faces.cylindrical(d=6).
     const radius = term.kwargs["radius"] ?? (term.name === "radius" ? term.args[0] : undefined);
@@ -142,10 +148,9 @@ export async function resolveSelector(ctx: SelectorContext, selector: Selector):
   const method = selector.family === "faces" ? "findFaces" : "findEdges";
   // findFaces rejects unknown keys; only feed the supported subset.
   const allowed: Record<string, unknown> = {};
-  for (const k of ["featureId", "surfaceType", "curveType", "radiusMm", "depth", "normal"]) {
+  for (const k of ["featureId", "surfaceType", "curveType", "radiusMm", "depth"]) {
     if (filters[k] !== undefined) allowed[k] = filters[k];
   }
-  if (allowed["normal"]) allowed["angleToleranceDeg"] = 0.1;
   const result = await ctx.session.query<Record<string, EntitySummary[]>>(method, allowed);
   let items = result[selector.family] ?? [];
 
@@ -160,12 +165,6 @@ export async function resolveSelector(ctx: SelectorContext, selector: Selector):
     }
     if (names.has("side")) {
       items = items.filter((f) => f.surfaceType === "plane" && isPerpendicular(f.normal, [0, 0, 1], 1e-4));
-    }
-    for (const term of terms) {
-      if (term.name === "perpendicular_to") {
-        const axis = term.args[0] as number[];
-        items = items.filter((f) => isPerpendicular(f.normal, axis, 1e-3));
-      }
     }
   } else {
     if (names.has("vertical")) items = items.filter((e) => e.curveType !== "circle" && isParallel(e.axis, [0, 0, 1]));
@@ -195,6 +194,16 @@ export async function resolveSelector(ctx: SelectorContext, selector: Selector):
         }
       }
     }
+  }
+
+  const angleToleranceRad = Math.PI / 1800;
+  for (const { axis, perpendicular } of directions) {
+    items = items.filter((item) => {
+      const direction = selector.family === "faces" ? item.normal : item.curveType === "line" ? item.axis : undefined;
+      return perpendicular
+        ? isPerpendicular(direction, axis, Math.sin(angleToleranceRad))
+        : isParallel(direction, axis, 1 - Math.cos(angleToleranceRad));
+    });
   }
 
   if (items.length === 0) {
