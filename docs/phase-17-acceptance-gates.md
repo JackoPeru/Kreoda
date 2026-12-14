@@ -208,6 +208,11 @@ passed 78/78 and 50/50, including both kernel holdouts. The profile uses
 straight segments between the calculated stations.
 [Local measurement report](../../tmp/mission-parent-check-dec13/gear-pressure-green/independent-freecad.json)
 
+A relocated Windows headless bundle ran the 23-tooth fixture using its own
+native core. It reopened the saved ICAD as a valid solid and verified the
+1,560-triangle glTF and its sibling buffer.
+[Local portable run](../../tmp/mission-parent-check-dec13/gear-portable-win/smoke/eval.json)
+
 ## Verdict
 
 - **GO** for the implemented headless AI layer: KML, transacted B-Rep modelling,
